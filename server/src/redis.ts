@@ -13,3 +13,11 @@ export function getRedis(): Redis {
   }
   return client;
 }
+
+/** 关闭 Redis 连接(优雅停机时调用) */
+export async function closeRedis(): Promise<void> {
+  if (!client) return;
+  const current = client;
+  client = null;
+  await current.quit().catch(() => current.disconnect());
+}

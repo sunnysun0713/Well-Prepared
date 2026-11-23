@@ -1,6 +1,6 @@
 /** 任务状态同步接口:设备全量状态 + 毫秒时间戳,冲突按时间戳取新 */
 import { Router } from 'express';
-import type { RowDataPacket } from 'mysql2';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { getPool } from './db';
 import { getRedis } from './redis';
 
@@ -38,6 +38,15 @@ async function refreshCache(deviceId: string): Promise<void> {
     });
 }
 
+/** 直接用请求体写缓存(写入已确认较新时省去一次回表查询) */
+async function writeCacheFromBody(deviceId: string, envelope: SyncEnvelope): Promise<void> {
+  await getRedis()
+    .set(cacheKey(deviceId), JSON.stringify(envelope), 'EX', CACHE_TTL_SECONDS)
+    .catch(() => {
+      // Redis 不可用时跳过缓存,读时回源 RDS
+    });
+}
+
 export const syncRouter = Router();
 
 // PUT /sync/:deviceId — 上传全量状态;时间戳较旧时服务端拒绝覆盖
@@ -55,6 +64,7 @@ syncRouter.put('/sync/:deviceId', async (req, res) => {
     !record ||
     typeof record.state !== 'object' ||
     record.state === null ||
+    Array.isArray(record.state) ||
     typeof record.updatedAt !== 'number' ||
     !Number.isFinite(record.updatedAt)
   ) {
@@ -63,14 +73,21 @@ syncRouter.put('/sync/:deviceId', async (req, res) => {
   }
   const { state, updatedAt } = record as { state: object; updatedAt: number };
   try {
-    await getPool().query(
+    // 条件更新:仅当上传时间戳不早于库中值才覆盖;affectedRows 用于判断本次是否写入
+    const [result] = await getPool().query<ResultSetHeader>(
       `INSERT INTO task_states (device_id, state, updated_at) VALUES (?, ?, ?) AS new
        ON DUPLICATE KEY UPDATE
          state = IF(new.updated_at >= task_states.updated_at, new.state, task_states.state),
          updated_at = IF(new.updated_at >= task_states.updated_at, new.updated_at, task_states.updated_at)`,
       [deviceId, JSON.stringify(state), updatedAt],
     );
-    await refreshCache(deviceId);
+    if (result.affectedRows > 0) {
+      // 本次上传较新:直接用请求体刷新缓存,省去回表 SELECT
+      await writeCacheFromBody(deviceId, { state, updatedAt });
+    } else {
+      // 上传较旧被拒绝:以库中值为准刷新缓存
+      await refreshCache(deviceId);
+    }
     res.json({ ok: true });
   } catch (err) {
     console.error('[sync] PUT 写入失败:', err);

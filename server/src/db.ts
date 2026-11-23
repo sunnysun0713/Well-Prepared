@@ -29,3 +29,10 @@ export async function initDb(): Promise<void> {
     ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci
   `);
 }
+
+/** 关闭连接池(优雅停机时调用) */
+export async function closePool(): Promise<void> {
+  if (!pool) return;
+  await pool.end();
+  pool = null;
+}
