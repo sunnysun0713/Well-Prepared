@@ -108,15 +108,19 @@ export function DailyTasksScreen() {
   );
 
   const { getTasks, getSpanTasks } = useTasks();
-  const { navVersion, consumeNavTarget } = useModuleNav();
+  const { navVersion, peekNavTarget, clearNavTarget } = useModuleNav();
 
-  // 消费跨模块跳转(如导入成功提示点击):定位到导入首条任务的日期
-  useEffect(() => {
-    const target = consumeNavTarget('daily-tasks');
-    if (!target) return;
-    const date = parseDateKey(target.dateKey);
+  // 跨模块跳转(如导入成功提示点击):渲染期定位到目标日期,提交后清除目标
+  const [appliedNavVersion, setAppliedNavVersion] = useState(-1);
+  const navTarget = peekNavTarget();
+  if (navTarget?.moduleId === 'daily-tasks' && navVersion !== appliedNavVersion) {
+    setAppliedNavVersion(navVersion);
+    const date = parseDateKey(navTarget.dateKey);
     if (date) setSelectedDate(date);
-  }, [navVersion, consumeNavTarget]);
+  }
+  useEffect(() => {
+    clearNavTarget();
+  }, [navVersion, clearNavTarget]);
 
   // 任务只随日期(与任务状态)变化
   const dateKey = selectedDate.toDateString();

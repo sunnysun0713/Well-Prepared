@@ -23,18 +23,23 @@ export function CalendarScreen() {
   const [selected, setSelected] = useState<Date | null>(() => new Date());
   const [pickerOpen, setPickerOpen] = useState(false);
   const { getTasks } = useTasks();
-  const { navVersion, consumeNavTarget } = useModuleNav();
+  const { navVersion, peekNavTarget, clearNavTarget } = useModuleNav();
 
-  // 消费跨模块跳转:切换月份视图并选中目标日期
+  // 跨模块跳转:渲染期切换月份视图并选中目标日期,提交后清除目标
+  const [appliedNavVersion, setAppliedNavVersion] = useState(-1);
+  const navTarget = peekNavTarget();
+  if (navTarget?.moduleId === 'calendar' && navVersion !== appliedNavVersion) {
+    setAppliedNavVersion(navVersion);
+    const date = parseDateKey(navTarget.dateKey);
+    if (date) {
+      setViewYear(date.getFullYear());
+      setViewMonth(date.getMonth());
+      setSelected(date);
+    }
+  }
   useEffect(() => {
-    const target = consumeNavTarget('calendar');
-    if (!target) return;
-    const date = parseDateKey(target.dateKey);
-    if (!date) return;
-    setViewYear(date.getFullYear());
-    setViewMonth(date.getMonth());
-    setSelected(date);
-  }, [navVersion, consumeNavTarget]);
+    clearNavTarget();
+  }, [navVersion, clearNavTarget]);
 
   // 年份候选与起始年按当前年份生成(模块加载当年固化会导致跨年后索引越界)
   const firstYear = today.getFullYear() - YEARS_BACK;

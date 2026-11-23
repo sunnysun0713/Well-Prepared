@@ -15,11 +15,17 @@ export default function HomeScreen() {
   const active = getModule(activeId) ?? MODULES[0];
   const ActiveComponent = active?.component;
 
-  // 其它模块发起的跳转(如导入完成提示):切换到目标模块,日期由目标模块消费
+  // 其它模块发起的跳转(如导入完成提示):渲染期切换到目标模块,日期由目标模块应用
+  const [appliedNavVersion, setAppliedNavVersion] = useState(-1);
+  const navTarget = peekNavTarget();
+  if (navTarget && navVersion !== appliedNavVersion && navTarget.moduleId !== activeId) {
+    setAppliedNavVersion(navVersion);
+    setActiveId(navTarget.moduleId);
+  }
+  // 目标被消费后清除,避免残留导致后续误跳(仅改 ref,不触发重渲染)
   useEffect(() => {
-    const target = peekNavTarget();
-    if (target && target.moduleId !== activeId) setActiveId(target.moduleId);
-  }, [navVersion, activeId, peekNavTarget]);
+    clearNavTarget();
+  }, [navVersion, clearNavTarget]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>

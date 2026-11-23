@@ -16,15 +16,13 @@ export interface ModuleNavTarget {
 }
 
 interface ModuleNavValue {
-  /** 每次发起跳转自增;目标模块监听它来消费目标 */
+  /** 每次发起跳转自增;消费方据此判断是否有新目标 */
   navVersion: number;
   /** 发起跳转:切到目标模块并选中日期 */
   navigateToDate: (moduleId: string, dateKey: string) => void;
-  /** 目标模块消费待跳转目标;目标不属于本模块时返回 null 且不清除 */
-  consumeNavTarget: (moduleId: string) => ModuleNavTarget | null;
-  /** 查看待跳转目标(主界面据此切换模块),不清除 */
+  /** 查看待跳转目标(不清除);消费方在渲染期读取并在提交后清除 */
   peekNavTarget: () => ModuleNavTarget | null;
-  /** 清除待跳转目标(用户手动切换模块时调用,避免残留误跳) */
+  /** 清除待跳转目标(消费完成或用户手动切换模块时调用,避免残留误跳) */
   clearNavTarget: () => void;
 }
 
@@ -43,13 +41,6 @@ export function ModuleNavProvider({ children }: { children: ReactNode }) {
     setNavVersion((v) => v + 1);
   }, []);
 
-  const consumeNavTarget = useCallback((moduleId: string) => {
-    const target = targetRef.current;
-    if (!target || target.moduleId !== moduleId) return null;
-    targetRef.current = null;
-    return target;
-  }, []);
-
   const peekNavTarget = useCallback(() => targetRef.current, []);
 
   const clearNavTarget = useCallback(() => {
@@ -57,8 +48,8 @@ export function ModuleNavProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ navVersion, navigateToDate, consumeNavTarget, peekNavTarget, clearNavTarget }),
-    [navVersion, navigateToDate, consumeNavTarget, peekNavTarget, clearNavTarget],
+    () => ({ navVersion, navigateToDate, peekNavTarget, clearNavTarget }),
+    [navVersion, navigateToDate, peekNavTarget, clearNavTarget],
   );
   return <ModuleNavContext.Provider value={value}>{children}</ModuleNavContext.Provider>;
 }
