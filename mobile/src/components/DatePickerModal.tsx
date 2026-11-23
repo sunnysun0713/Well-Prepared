@@ -60,16 +60,16 @@ export function DatePickerModal({ visible, subtitle, initialKey, onCancel, onCon
       setYear(y);
       setDay((d) => Math.min(d, daysInMonth(y, month)));
     },
-    [minYear, month],
+    [minYear, month, setYear, setDay],
   );
   const changeMonth = useCallback(
     (i: number) => {
       setMonth(i);
       setDay((d) => Math.min(d, daysInMonth(year, i)));
     },
-    [year],
+    [year, setMonth, setDay],
   );
-  const changeDay = useCallback((i: number) => setDay(i + 1), []);
+  const changeDay = useCallback((i: number) => setDay(i + 1), [setDay]);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
