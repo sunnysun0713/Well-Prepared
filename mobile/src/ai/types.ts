@@ -34,6 +34,8 @@ export interface RawTaskItem {
   endDate?: unknown;
   start?: unknown;
   end?: unknown;
+  /** 持续时间(如 90分钟 / 1.5小时);图中只给「起始+时长」或「结束+时长」时提供 */
+  duration?: unknown;
   note?: unknown;
 }
 

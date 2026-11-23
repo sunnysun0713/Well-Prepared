@@ -1,4 +1,4 @@
-import { dateKeyOf, dayIndex } from '@/data/tasks';
+import { dateKeyOf, dayIndex, parseDateKey } from '@/data/tasks';
 import type { ExtractedTask, RawTaskItem } from './types';
 
 /** AI 输出归一化:纯函数,把模型返回的相对表达(明天、下午3点)转成应用内部格式。 */
@@ -15,6 +15,14 @@ function shiftDate(today: Date, days: number): string {
   const d = new Date(today);
   d.setDate(d.getDate() + days);
   return dateKeyOf(d);
+}
+
+/** 日期键平移天数;解析失败时原样返回 */
+export function shiftDateKey(key: string, days: number): string {
+  const date = parseDateKey(key);
+  if (!date) return key;
+  date.setDate(date.getDate() + days);
+  return dateKeyOf(date);
 }
 
 /** 星期文字 → 数字(周一=1 … 周日=0) */
@@ -95,6 +103,53 @@ function applyHalfDay(h: number, part: string): number {
   return h;
 }
 
+/** 归一化时间;无法识别时返回空串(表示未指定时间)。允许 24:00 表示当天结束 */
+export function normalizeTimeLoose(value: unknown): string {
+  const s = asString(value).replace(/\s+/g, '');
+  if (s === '24:00') return s;
+  return normalizeTime(s);
+}
+
+/** 'HH:mm' → 当天分钟数;24:00 记为 1440 */
+function toMinutes(value: string): number {
+  const [h, m] = value.split(':').map(Number);
+  return h * 60 + m;
+}
+
+/** 当天分钟数 → 'HH:mm';1440 记为 24:00 */
+function fromMinutes(total: number): string {
+  const clamped = Math.min(Math.max(total, 0), 1440);
+  return `${pad(Math.floor(clamped / 60))}:${pad(clamped % 60)}`;
+}
+
+/**
+ * 持续时长 → 分钟数:支持 90分钟 / 90 分钟 / 1.5小时 / 2小时30分 / 2 小时 / 45分 等;
+ * 无法识别或超过 24 小时时返回 null。
+ */
+export function parseDurationMinutes(value: unknown): number | null {
+  const s = asString(value).replace(/\s+/g, '');
+  if (!s) return null;
+  const match = s.match(/^(?:(\d+(?:\.\d+)?)小时)?(?:(\d+(?:\.\d+)?)分(?:钟)?)?$/);
+  if (!match || (!match[1] && !match[2])) return null;
+  const hours = match[1] ? Number(match[1]) : 0;
+  const minutes = match[2] ? Number(match[2]) : 0;
+  const total = Math.round(hours * 60 + minutes);
+  if (total <= 0 || total > 1440) return null;
+  return total;
+}
+
+/**
+ * 起止时刻补齐:图中只给「起始+时长」或「结束+时长」时用 duration 推出另一端。
+ * 返回补齐后的 [start, end];无法补齐时原样返回。
+ */
+function fillTimesWithDuration(start: string, end: string, duration: unknown): [string, string] {
+  const minutes = parseDurationMinutes(duration);
+  if (minutes === null) return [start, end];
+  if (start && !end) return [start, fromMinutes(toMinutes(start) + minutes)];
+  if (end && !start) return [fromMinutes(toMinutes(end) - minutes), end];
+  return [start, end];
+}
+
 /**
  * 归一化时间:支持 HH:mm(可缺前导零)、中文表达(下午3点、上午9点半、晚上7点30分)等;
  * 无法识别时返回空串(表示未指定时间)。
@@ -128,6 +183,16 @@ export function normalizeTask(raw: RawTaskItem, today: Date): ExtractedTask | nu
   const note = asString(raw.note).slice(0, 100);
   let dateKey = normalizeDate(raw.date, today);
   let endDateKey = tryNormalizeDate(raw.endDate, today);
+  // 只给「起始+时长」或「结束+时长」时用 duration 补齐另一端;24:00 视为当天结束
+  let [startTime, endTime] = fillTimesWithDuration(
+    normalizeTimeLoose(raw.start),
+    normalizeTimeLoose(raw.end),
+    raw.duration,
+  );
+  // 跨零点:结束时刻早于起始时刻且未标结束日时,视为次日结束
+  if (startTime && endTime && endTime < startTime && !endDateKey) {
+    endDateKey = shiftDateKey(dateKey, 1);
+  }
   // 只有结束日晚于开始日才算跨多天;模型读反时交换,同一天视为单日任务
   if (endDateKey) {
     const startIndex = dayIndex(dateKey);
@@ -142,8 +207,8 @@ export function normalizeTask(raw: RawTaskItem, today: Date): ExtractedTask | nu
     title,
     dateKey,
     endDateKey: endDateKey ?? undefined,
-    startTime: normalizeTime(raw.start),
-    endTime: normalizeTime(raw.end),
+    startTime,
+    endTime,
     note: note || undefined,
   };
 }

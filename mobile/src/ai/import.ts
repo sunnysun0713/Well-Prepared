@@ -1,5 +1,5 @@
 import { dateKeyOf, dayIndex, type Task } from '@/data/tasks';
-import { dateLabel, normalizeDate, normalizeTime, tryNormalizeDate } from './parse';
+import { dateLabel, normalizeDate, normalizeTimeLoose, shiftDateKey, tryNormalizeDate } from './parse';
 import type { ExtractedTask, ImportDraft } from './types';
 
 /** 导入执行:把提取/编辑后的条目归一化并写入任务数据层。 */
@@ -39,8 +39,8 @@ export function buildImportTasks(
     if (!it.selected) return;
     const title = it.title.trim();
     if (!title) return;
-    let start = normalizeTime(it.startText);
-    let end = normalizeTime(it.endText);
+    let start = normalizeTimeLoose(it.startText);
+    let end = normalizeTimeLoose(it.endText);
     let startKey = normalizeDate(it.dateText, today);
     let endKey = it.endDateText.trim() ? tryNormalizeDate(it.endDateText, today) : null;
     // 结束日早于开始日时交换;同一天视为单日任务
@@ -52,6 +52,10 @@ export function buildImportTasks(
       } else if (startIndex != null && endIndex === startIndex) {
         endKey = null;
       }
+    }
+    // 跨零点:结束时刻早于起始时刻且未填结束日时,视为次日结束
+    if (start && end && end < start && !endKey) {
+      endKey = shiftDateKey(startKey, 1);
     }
     const isSpan = endKey != null;
     // 单日任务:结束时间不晚于起始时间时丢弃;跨多天任务保留原时刻(可没有时刻)
