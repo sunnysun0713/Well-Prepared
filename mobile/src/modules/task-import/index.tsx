@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
   type ScrollViewInstance,
@@ -73,6 +74,8 @@ export function TaskImportScreen() {
     setImportNote,
     lastImport,
     setLastImport,
+    extraRequirements,
+    setExtraRequirements,
     extracting,
     setExtracting,
     result,
@@ -89,6 +92,8 @@ export function TaskImportScreen() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [presetOpen, setPresetOpen] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
+  // 附加要求面板:默认收起,点「附加要求」开关;内容一次性,识别结束即清空
+  const [extraOpen, setExtraOpen] = useState(false);
   const preset =
     settings.templates.find((template) => template.id === settings.presetId) ??
     settings.templates[0];
@@ -187,6 +192,11 @@ export function TaskImportScreen() {
       if (!preset) {
         throw new Error('请先在「模板」中添加一个提取模板');
       }
+      // 附加要求一次性拼接到模板提示词末尾,仅本批识别生效
+      const extra = extraRequirements.trim();
+      const prompt = extra
+        ? `${preset.prompt}\n用户对本批图片的附加要求(优先遵循):${extra}`
+        : preset.prompt;
 
       // 识别期间挂前台服务:切到后台/锁屏后系统不会冻结进程,识别与自动导入可以继续
       await startImportBackgroundService(images.length);
@@ -212,7 +222,7 @@ export function TaskImportScreen() {
                 provider,
                 apiKey,
                 images[index],
-                preset.prompt,
+                prompt,
                 request.signal,
                 today,
               );
@@ -295,6 +305,8 @@ export function TaskImportScreen() {
     } finally {
       await stopImportBackgroundService();
       setExtracting(false);
+      // 附加要求一次性:识别结束即清空,不留到下一批
+      setExtraRequirements('');
       if (abortRef.current === controller) abortRef.current = null;
     }
   };
@@ -309,6 +321,21 @@ export function TaskImportScreen() {
           <Text style={styles.title}>任务载入</Text>
           <Text style={styles.subtitle}>拍一张照片,自动变成当天计划</Text>
         </View>
+        <Pressable
+          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          onPress={() => setExtraOpen((open) => !open)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={extraOpen ? '收起附加要求' : '附加要求'}
+          accessibilityState={{ expanded: extraOpen }}
+        >
+          <Ionicons
+            name="create-outline"
+            size={19}
+            color={extraOpen || extraRequirements.trim() ? colors.primary : colors.textSecondary}
+          />
+          {extraRequirements.trim() ? <View style={styles.iconDot} /> : null}
+        </Pressable>
         <Pressable
           style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           onPress={() => setSettingsOpen(true)}
@@ -372,6 +399,35 @@ export function TaskImportScreen() {
           })}
         </View>
       </View>
+
+      {/* 附加要求面板:默认收起;内容一次性,识别完成后自动清空 */}
+      {extraOpen ? (
+        <View style={styles.extraPanel}>
+          <TextInput
+            style={styles.extraInput}
+            value={extraRequirements}
+            onChangeText={setExtraRequirements}
+            multiline
+            maxLength={200}
+            editable={!extracting}
+            placeholder="对本批图片的补充要求,如:只提取会议类事项;忽略已取消的安排"
+            placeholderTextColor={colors.textMuted}
+          />
+          <View style={styles.extraFooter}>
+            <Text style={styles.extraHint}>仅本次识别生效,识别完成后自动清空</Text>
+            {extraRequirements ? (
+              <Pressable
+                onPress={() => setExtraRequirements('')}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="清空附加要求"
+              >
+                <Text style={styles.extraClear}>清空</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
 
       {/* 中间区域:选图/预览;提示浮动在其上方(绝对定位覆盖,不挤压布局) */}
       <View style={styles.middle}>
@@ -591,6 +647,49 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  /** 附加要求待生效标记:图标右上角小圆点 */
+  iconDot: {
+    position: 'absolute',
+    top: 7,
+    right: 7,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.primary,
+  },
+  extraPanel: {
+    marginTop: 10,
+    gap: 6,
+  },
+  extraInput: {
+    minHeight: 64,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.text,
+    textAlignVertical: 'top',
+  },
+  extraFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  extraHint: {
+    flex: 1,
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  extraClear: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.primary,
   },
   toolbar: {
     flexDirection: 'row',

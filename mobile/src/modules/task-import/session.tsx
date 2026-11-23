@@ -31,6 +31,9 @@ interface ImportSessionValue {
   setImportNote: Dispatch<SetStateAction<string>>;
   lastImport: LastImportInfo | null;
   setLastImport: Dispatch<SetStateAction<LastImportInfo | null>>;
+  /** 本批次识别的附加要求(选图后补充,拼接到模板提示词末尾) */
+  extraRequirements: string;
+  setExtraRequirements: Dispatch<SetStateAction<string>>;
   extracting: boolean;
   setExtracting: Dispatch<SetStateAction<boolean>>;
   result: ExtractedTask[];
@@ -53,6 +56,7 @@ export function ImportSessionProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const [importNote, setImportNote] = useState('');
   const [lastImport, setLastImport] = useState<LastImportInfo | null>(null);
+  const [extraRequirements, setExtraRequirements] = useState('');
   const [extracting, setExtracting] = useState(false);
   const [result, setResult] = useState<ExtractedTask[]>([]);
   const [resultOpen, setResultOpen] = useState(false);
@@ -69,6 +73,8 @@ export function ImportSessionProvider({ children }: { children: ReactNode }) {
         setImportNote,
         lastImport,
         setLastImport,
+        extraRequirements,
+        setExtraRequirements,
         extracting,
         setExtracting,
         result,
