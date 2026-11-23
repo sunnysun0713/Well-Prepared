@@ -21,6 +21,21 @@ import { colors, radius, shadow } from '@/theme';
 const pad = (n: number) => String(n).padStart(2, '0');
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 
+/** 秒级时钟:独立每秒刷新,只重渲染自身,不拖累整页任务列表 */
+function LiveClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <Text style={styles.clock}>
+      {pad(now.getHours())}:{pad(now.getMinutes())}
+      <Text style={styles.clockSec}>:{pad(now.getSeconds())}</Text>
+    </Text>
+  );
+}
+
 /** 相对今天的称呼:今天 / 明天 / 昨天,其余返回空串 */
 function relativeLabel(date: Date, today: Date): string {
   const d = Math.round(
@@ -45,9 +60,9 @@ export function DailyTasksScreen() {
   // 惰性初始化,实例稳定;不用 ref,避免渲染期读写
   const [slide] = useState(() => new Animated.Value(0));
 
-  // 每秒刷新一次时钟
+  // 每分钟刷新一次:仅用于「今天」与「已过任务」判断;秒级显示由 LiveClock 独立承担
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
+    const timer = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -139,10 +154,7 @@ export function DailyTasksScreen() {
             <Text style={styles.weekday}>周{WEEKDAYS[selectedDate.getDay()]}</Text>
           </View>
           {isTodaySelected ? (
-            <Text style={styles.clock}>
-              {pad(now.getHours())}:{pad(now.getMinutes())}
-              <Text style={styles.clockSec}>:{pad(now.getSeconds())}</Text>
-            </Text>
+            <LiveClock />
           ) : (
             <Pressable onPress={goToday} hitSlop={6} accessibilityRole="button">
               <Text style={styles.backToday}>{selectedDate.getFullYear()}年 · 回到今天</Text>
