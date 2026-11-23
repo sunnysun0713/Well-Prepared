@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTasks } from '@/data/tasks-context';
+import { parseDateKey } from '@/data/tasks';
+import { useModuleNav } from '@/modules/navigation';
 import { colors, radius } from '@/theme';
 import { DayTasksPanel } from './day-tasks-panel';
 import { MonthGrid } from './month-grid';
@@ -21,6 +23,18 @@ export function CalendarScreen() {
   const [selected, setSelected] = useState<Date | null>(() => new Date());
   const [pickerOpen, setPickerOpen] = useState(false);
   const { getTasks } = useTasks();
+  const { navVersion, consumeNavTarget } = useModuleNav();
+
+  // 消费跨模块跳转:切换月份视图并选中目标日期
+  useEffect(() => {
+    const target = consumeNavTarget('calendar');
+    if (!target) return;
+    const date = parseDateKey(target.dateKey);
+    if (!date) return;
+    setViewYear(date.getFullYear());
+    setViewMonth(date.getMonth());
+    setSelected(date);
+  }, [navVersion, consumeNavTarget]);
 
   // 年份候选与起始年按当前年份生成(模块加载当年固化会导致跨年后索引越界)
   const firstYear = today.getFullYear() - YEARS_BACK;

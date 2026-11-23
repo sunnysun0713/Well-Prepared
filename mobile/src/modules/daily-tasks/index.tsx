@@ -11,7 +11,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTasks } from '@/data/tasks-context';
-import type { Task } from '@/data/tasks';
+import { parseDateKey, type Task } from '@/data/tasks';
+import { useModuleNav } from '@/modules/navigation';
 import { AddTaskModal } from '@/components/AddTaskModal';
 import { ChipButton } from '@/components/ChipButton';
 import { SpanRemainingPanel } from '@/components/SpanRemainingPanel';
@@ -107,6 +108,15 @@ export function DailyTasksScreen() {
   );
 
   const { getTasks, getSpanTasks } = useTasks();
+  const { navVersion, consumeNavTarget } = useModuleNav();
+
+  // 消费跨模块跳转(如导入成功提示点击):定位到导入首条任务的日期
+  useEffect(() => {
+    const target = consumeNavTarget('daily-tasks');
+    if (!target) return;
+    const date = parseDateKey(target.dateKey);
+    if (date) setSelectedDate(date);
+  }, [navVersion, consumeNavTarget]);
 
   // 任务只随日期(与任务状态)变化
   const dateKey = selectedDate.toDateString();

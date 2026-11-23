@@ -16,6 +16,12 @@ export interface PickedImage {
   height: number;
 }
 
+/** 最近一次成功导入:条数与首条任务日期键,供成功提示点击跳转 */
+export interface LastImportInfo {
+  count: number;
+  dateKey: string;
+}
+
 interface ImportSessionValue {
   images: PickedImage[];
   setImages: Dispatch<SetStateAction<PickedImage[]>>;
@@ -23,6 +29,8 @@ interface ImportSessionValue {
   setError: Dispatch<SetStateAction<string>>;
   importNote: string;
   setImportNote: Dispatch<SetStateAction<string>>;
+  lastImport: LastImportInfo | null;
+  setLastImport: Dispatch<SetStateAction<LastImportInfo | null>>;
   extracting: boolean;
   setExtracting: Dispatch<SetStateAction<boolean>>;
   result: ExtractedTask[];
@@ -44,6 +52,7 @@ export function ImportSessionProvider({ children }: { children: ReactNode }) {
   const [images, setImages] = useState<PickedImage[]>([]);
   const [error, setError] = useState('');
   const [importNote, setImportNote] = useState('');
+  const [lastImport, setLastImport] = useState<LastImportInfo | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [result, setResult] = useState<ExtractedTask[]>([]);
   const [resultOpen, setResultOpen] = useState(false);
@@ -58,6 +67,8 @@ export function ImportSessionProvider({ children }: { children: ReactNode }) {
         setError,
         importNote,
         setImportNote,
+        lastImport,
+        setLastImport,
         extracting,
         setExtracting,
         result,

@@ -3,15 +3,15 @@ import { AddTaskModal } from '@/components/AddTaskModal';
 import { dateLabel } from '@/ai/parse';
 import { useAiSettings } from '@/ai/settings';
 import type { ExtractedTask } from '@/ai/types';
-import { parseDateKey, type Task } from '@/data/tasks';
+import { dateKeyOf, parseDateKey, type Task } from '@/data/tasks';
 import { useTasks } from '@/data/tasks-context';
 
 interface Props {
   visible: boolean;
   tasks: ExtractedTask[];
   onClose: () => void;
-  /** 导入完成后回调实际写入条数 */
-  onImport: (count: number) => void;
+  /** 导入完成后回调实际写入条数与首条任务日期键(供提示跳转) */
+  onImport: (count: number, firstDateKey?: string) => void;
 }
 
 /** 提取结果 → 任务表单预填值(不写入任务层,真实 id 由新增弹窗生成) */
@@ -39,6 +39,8 @@ export function ImportConfirmModal({ visible, tasks, onClose, onImport }: Props)
   const [prevVisible, setPrevVisible] = useState(visible);
   const [index, setIndex] = useState(0);
   const [imported, setImported] = useState(0);
+  // 实际导入的第一条任务日期键:成功提示点击后跳转到该日
+  const [firstDateKey, setFirstDateKey] = useState<string | null>(null);
 
   // 每次打开从第一条开始
   if (visible !== prevVisible) {
@@ -46,6 +48,7 @@ export function ImportConfirmModal({ visible, tasks, onClose, onImport }: Props)
     if (visible) {
       setIndex(0);
       setImported(0);
+      setFirstDateKey(null);
     }
   }
 
@@ -55,7 +58,7 @@ export function ImportConfirmModal({ visible, tasks, onClose, onImport }: Props)
   const isLast = index === tasks.length - 1;
 
   const finish = (total: number) => {
-    if (total > 0) onImport(total);
+    if (total > 0) onImport(total, firstDateKey ?? undefined);
     onClose();
   };
   const advance = (nextImported: number) => {
@@ -91,6 +94,7 @@ export function ImportConfirmModal({ visible, tasks, onClose, onImport }: Props)
         addTask(startDate, task);
         const next = imported + 1;
         setImported(next);
+        if (firstDateKey === null) setFirstDateKey(dateKeyOf(startDate));
         advance(next);
       }}
     />

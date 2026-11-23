@@ -1,4 +1,4 @@
-import { dayIndex, type Task } from '@/data/tasks';
+import { dateKeyOf, dayIndex, type Task } from '@/data/tasks';
 import { dateLabel, normalizeDate, normalizeTime, tryNormalizeDate } from './parse';
 import type { ExtractedTask, ImportDraft } from './types';
 
@@ -83,13 +83,23 @@ export function buildImportTasks(
   return out;
 }
 
-/** 归一化并写入任务数据层,返回实际写入条数 */
+/** 导入结果:写入条数与首条任务日期键(供成功提示点击跳转) */
+export interface CommitImportResult {
+  count: number;
+  /** 首条写入任务的日期键;没有写入时为空串 */
+  firstDateKey: string;
+}
+
+/** 归一化并写入任务数据层,返回写入条数与首条任务日期 */
 export function commitImport(
   items: ImportDraft[],
   addTask: (date: Date, task: Task) => void,
   reminders?: ImportReminderOptions,
-): number {
+): CommitImportResult {
   const built = buildImportTasks(items, new Date(), reminders);
   built.forEach(({ date, task }) => addTask(date, task));
-  return built.length;
+  return {
+    count: built.length,
+    firstDateKey: built[0] ? dateKeyOf(built[0].date) : '',
+  };
 }

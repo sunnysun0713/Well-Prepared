@@ -20,6 +20,7 @@ import { useAiSettings } from '@/ai/settings';
 import type { ExtractedTask } from '@/ai/types';
 import { ChipButton } from '@/components/ChipButton';
 import { useTasks } from '@/data/tasks-context';
+import { useModuleNav } from '@/modules/navigation';
 import { colors, radius, shadow } from '@/theme';
 import { AiSettingsModal } from './ai-settings-modal';
 import { ImportConfirmModal } from './import-confirm-modal';
@@ -62,6 +63,7 @@ function dedupeTasks(tasks: ExtractedTask[]): ExtractedTask[] {
 export function TaskImportScreen() {
   const { settings, updateSettings } = useAiSettings();
   const { addTask } = useTasks();
+  const { navigateToDate } = useModuleNav();
   const {
     images,
     setImages,
@@ -69,6 +71,8 @@ export function TaskImportScreen() {
     setError,
     importNote,
     setImportNote,
+    lastImport,
+    setLastImport,
     extracting,
     setExtracting,
     result,
@@ -121,6 +125,7 @@ export function TaskImportScreen() {
   const pickFromLibrary = async () => {
     setError('');
     setImportNote('');
+    setLastImport(null);
     const picked = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       quality: 0.7,
@@ -140,6 +145,7 @@ export function TaskImportScreen() {
   const takePhoto = async () => {
     setError('');
     setImportNote('');
+    setLastImport(null);
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
       setError('相机权限被拒绝,无法拍照;可以改用「从相册选择」');
@@ -168,6 +174,7 @@ export function TaskImportScreen() {
     if (images.length === 0 || extracting) return;
     setError('');
     setImportNote('');
+    setLastImport(null);
     setExtracting(true);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -257,14 +264,19 @@ export function TaskImportScreen() {
       const tasks = dedupeTasks(results.flatMap((list) => list ?? []));
       // 自动导入模式:直接归一化写入,不弹确认列表
       if (settings.autoImport) {
-        const count = commitImport(draftsOf(tasks, today), addTask, {
+        const committed = commitImport(draftsOf(tasks, today), addTask, {
           remindAdvanceMinutes: settings.importReminderMinutes,
           remindSound: settings.importReminderSound,
           smsRemindAdvanceMinutes: settings.importSmsRemindMinutes,
           smsRemindSound: settings.importSmsRemindSound,
         });
+        if (committed.count > 0) {
+          setLastImport({ count: committed.count, dateKey: committed.firstDateKey });
+        }
         setImportNote(
-          count > 0 ? `已自动导入 ${count} 条任务,到「每日任务」查看` : '没有识别到可导入的任务',
+          committed.count > 0
+            ? `已自动导入 ${committed.count} 条任务,点击查看`
+            : '没有识别到可导入的任务',
         );
         return;
       }
@@ -366,13 +378,31 @@ export function TaskImportScreen() {
         {error || importNote ? (
           <Animated.View
             style={[styles.noticesTop, { opacity: noticesOpacity }]}
-            pointerEvents="none"
+            // box-none:提示条本身可点(跳转),空白处不拦截预览区手势
+            pointerEvents="box-none"
           >
             {importNote ? (
-              <View style={[styles.notice, styles.noticeSuccess]}>
+              <Pressable
+                style={[
+                  styles.notice,
+                  styles.noticeSuccess,
+                  lastImport ? styles.noticePressable : null,
+                ]}
+                disabled={!lastImport}
+                onPress={() => {
+                  if (lastImport) navigateToDate('daily-tasks', lastImport.dateKey);
+                }}
+                accessibilityRole={lastImport ? 'button' : undefined}
+                accessibilityLabel={
+                  lastImport ? `查看导入的 ${lastImport.count} 条任务` : undefined
+                }
+              >
                 <Ionicons name="checkmark-done-outline" size={15} color={colors.success} />
                 <Text style={[styles.noticeText, { color: colors.success }]}>{importNote}</Text>
-              </View>
+                {lastImport ? (
+                  <Ionicons name="chevron-forward" size={14} color={colors.success} />
+                ) : null}
+              </Pressable>
             ) : null}
             {error ? (
               <View style={[styles.notice, styles.noticeError]} accessibilityRole="alert">
@@ -515,7 +545,10 @@ export function TaskImportScreen() {
         visible={resultOpen}
         tasks={result}
         onClose={() => setResultOpen(false)}
-        onImport={(count) => setImportNote(`已导入 ${count} 条任务,到「每日任务」查看`)}
+        onImport={(count, firstDateKey) => {
+          setImportNote(`已导入 ${count} 条任务,点击查看`);
+          setLastImport(firstDateKey ? { count, dateKey: firstDateKey } : null);
+        }}
       />
       <AiSettingsModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <PresetModal visible={presetOpen} onClose={() => setPresetOpen(false)} />
@@ -771,6 +804,9 @@ const styles = StyleSheet.create({
   },
   noticeSuccess: {
     backgroundColor: colors.successSoft,
+  },
+  noticePressable: {
+    borderColor: colors.success,
   },
   noticeError: {
     backgroundColor: colors.dangerSoft,
