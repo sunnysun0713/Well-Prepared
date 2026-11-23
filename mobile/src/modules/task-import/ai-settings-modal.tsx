@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { PROVIDERS } from '@/ai/providers';
 import { useAiSettings } from '@/ai/settings';
 
@@ -25,6 +26,8 @@ export function AiSettingsModal({ visible, onClose }: Props) {
   const [providerId, setProviderId] = useState(settings.providerId);
   const [keys, setKeys] = useState<Record<string, string>>(settings.apiKeys);
   const [customModel, setCustomModel] = useState(settings.customModel);
+  // API Key 默认密文展示,投屏演示时不泄露;点眼睛图标临时切换明文
+  const [keyVisible, setKeyVisible] = useState(false);
 
   // 打开弹窗时重置为已保存设置(渲染期间派生,避免 effect 内 setState)
   if (visible !== prevVisible) {
@@ -33,6 +36,7 @@ export function AiSettingsModal({ visible, onClose }: Props) {
       setProviderId(settings.providerId);
       setKeys(settings.apiKeys);
       setCustomModel(settings.customModel);
+      setKeyVisible(false);
     }
   }
 
@@ -99,15 +103,31 @@ export function AiSettingsModal({ visible, onClose }: Props) {
             ) : null}
 
             <Text style={styles.label}>API Key</Text>
-            <TextInput
-              value={apiKey}
-              onChangeText={(v) => setKeys((prev) => ({ ...prev, [providerId]: v }))}
-              style={styles.input}
-              placeholder="粘贴服务商提供的 API Key"
-              placeholderTextColor="#9CA3AF"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
+            <View style={styles.keyRow}>
+              <TextInput
+                value={apiKey}
+                onChangeText={(v) => setKeys((prev) => ({ ...prev, [providerId]: v }))}
+                style={[styles.input, styles.keyInput]}
+                placeholder="粘贴服务商提供的 API Key"
+                placeholderTextColor="#9CA3AF"
+                autoCapitalize="none"
+                autoCorrect={false}
+                secureTextEntry={!keyVisible}
+              />
+              <Pressable
+                style={({ pressed }) => [styles.eyeButton, pressed && styles.eyePressed]}
+                onPress={() => setKeyVisible((v) => !v)}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={keyVisible ? '隐藏 API Key' : '显示 API Key'}
+              >
+                <Ionicons
+                  name={keyVisible ? 'eye-off-outline' : 'eye-outline'}
+                  size={18}
+                  color="#6B7280"
+                />
+              </Pressable>
+            </View>
             <Text style={styles.note}>
               不同视觉服务的 API Key 分开保存,切换服务不会互相覆盖。
               真实接口在浏览器自测时可能受跨域限制,手机端无此问题
@@ -188,6 +208,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     fontSize: 13,
     color: '#1F2937',
+  },
+  keyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  keyInput: {
+    flex: 1,
+  },
+  eyeButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eyePressed: {
+    opacity: 0.6,
   },
   note: {
     fontSize: 11,
