@@ -91,6 +91,8 @@ export function TaskImportScreen() {
   const { width: windowWidth } = useWindowDimensions();
   // 预览区宽度:先按窗口估算,布局完成后用实际宽度校正(避免滚动条/内边距造成错位)
   const [previewWidth, setPreviewWidth] = useState(Math.max(1, windowWidth - 32));
+  // 本批已完成识别的图片数:识别中按钮显示实时进度
+  const [doneCount, setDoneCount] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [presetOpen, setPresetOpen] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
@@ -177,6 +179,18 @@ export function TaskImportScreen() {
     abortRef.current?.abort();
   };
 
+  /** 删除当前预览的图片:保留其余图片,不必整批重选 */
+  const removeCurrentImage = () => {
+    if (extracting || images.length === 0) return;
+    const index = Math.min(previewIndex, images.length - 1);
+    const nextIndex = Math.max(0, index === images.length - 1 ? index - 1 : index);
+    setImages((prev) => prev.filter((_, i) => i !== index));
+    setPreviewIndex(nextIndex);
+    setTimeout(() => {
+      previewRef.current?.scrollTo({ x: nextIndex * previewWidth, animated: false });
+    }, 0);
+  };
+
   /** AI 提取:限并发逐张识别,单张失败不拖垮整批,合并去重后走导入流程 */
   const runExtraction = async () => {
     if (images.length === 0 || extracting) return;
@@ -184,6 +198,7 @@ export function TaskImportScreen() {
     setImportNote('');
     setLastImport(null);
     setExtracting(true);
+    setDoneCount(0);
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -230,6 +245,7 @@ export function TaskImportScreen() {
                 today,
               );
               request.cleanup();
+              setDoneCount((count) => count + 1);
               break;
             } catch (e) {
               const timedOut = request.timedOut();
@@ -527,6 +543,17 @@ export function TaskImportScreen() {
                 {Math.min(previewIndex + 1, images.length)} / {images.length}
               </Text>
             </View>
+            {!extracting ? (
+              <Pressable
+                style={({ pressed }) => [styles.previewRemove, pressed && styles.pressed]}
+                onPress={removeCurrentImage}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="删除当前图片"
+              >
+                <Ionicons name="close" size={16} color="#FFFFFF" />
+              </Pressable>
+            ) : null}
           </View>
         ) : (
           <Pressable
@@ -597,7 +624,9 @@ export function TaskImportScreen() {
         {extracting ? (
           <>
             <ActivityIndicator size="small" color={colors.textSecondary} />
-            <Text style={[styles.primaryText, styles.cancelExtractText]}>取消本次识别</Text>
+            <Text style={[styles.primaryText, styles.cancelExtractText]}>
+              识别中 {Math.min(doneCount, images.length)}/{images.length} · 点击取消
+            </Text>
           </>
         ) : (
           <>
@@ -839,6 +868,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
+  },
+  /** 预览图右上角删除按钮:半透明黑底白叉 */
+  previewRemove: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 30,
+    height: 30,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   actions: {
     flexDirection: 'row',
