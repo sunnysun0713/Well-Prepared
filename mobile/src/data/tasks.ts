@@ -233,6 +233,10 @@ export function buildSpanMarkers(span: Task): { dateKey: string; task: Task }[] 
         kind: 'short',
         parentId: span.id,
         spanRole: 'start',
+        remindAdvanceMinutes: span.remindAdvanceMinutes,
+        remindSound: span.remindSound,
+        smsRemindAdvanceMinutes: span.smsRemindAdvanceMinutes,
+        smsRemindSound: span.smsRemindSound,
       },
     },
     {
@@ -247,6 +251,10 @@ export function buildSpanMarkers(span: Task): { dateKey: string; task: Task }[] 
         kind: 'short',
         parentId: span.id,
         spanRole: 'end',
+        remindAdvanceMinutes: span.remindAdvanceMinutes,
+        remindSound: span.remindSound,
+        smsRemindAdvanceMinutes: span.smsRemindAdvanceMinutes,
+        smsRemindSound: span.smsRemindSound,
       },
     },
   ];

@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { cancelTaskReminder, syncTaskReminder } from '@/notifications';
+import { cancelAllTaskReminders, cancelTaskReminder, syncTaskReminder } from '@/notifications';
 import { pullState, pushState, syncEnabled } from './sync';
 import { buildInitialTasks, buildSpanMarkers, dateKeyOf, isSpanTask, migrateSpanMarkers, type Task, type TasksState } from './tasks';
 
@@ -124,10 +124,26 @@ interface TasksContextValue {
 
 const TasksContext = createContext<TasksContextValue | null>(null);
 
-/** 重排某状态下全部任务的提醒(启动水合与云端合并后共用) */
-function resyncAllReminders(state: TasksState): void {
+/** 重排某状态下全部任务的提醒(启动水合与云端合并后共用,先清旧排程防幽灵闹钟) */
+async function resyncAllReminders(state: TasksState): Promise<void> {
+  await cancelAllTaskReminders();
   for (const [key, tasks] of Object.entries(state)) {
-    for (const task of tasks) void syncTaskReminder(key, task);
+    for (const task of tasks) {
+      if (isSpanTask(task)) continue;
+      void syncTaskReminder(key, task);
+    }
+  }
+}
+
+/** 同步单条或长时任务整组的提醒 */
+function syncTaskOrSpanReminders(dateKey: string, task: Task): void {
+  if (isSpanTask(task)) {
+    void cancelTaskReminder(task.id);
+    for (const marker of buildSpanMarkers(task)) {
+      void syncTaskReminder(marker.dateKey, marker.task);
+    }
+  } else {
+    void syncTaskReminder(dateKey, task);
   }
 }
 
@@ -224,8 +240,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   // 状态或时间戳变化时防抖上传云端;云端按时间戳取新,旧数据不会覆盖新数据
   useEffect(() => {
     if (!hydrated) return;
-    // 云端合并标记只消费一次,未配置云同步时也顺手清掉
-    skipPushRef.current = false;
+    // 云端合并引起的状态替换跳过本次上传,避免把刚拉下来的数据又推回去
+    if (skipPushRef.current) {
+      skipPushRef.current = false;
+      return;
+    }
     if (!syncEnabled() || updatedAt <= 0) return;
     pushTimerRef.current = setTimeout(() => {
       void pushState(state, updatedAt);
@@ -279,19 +298,24 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     const key = dateKeyOf(date);
     dispatch({ type: 'ADD_TASK', dateKey: key, task });
     setUpdatedAt(Date.now());
-    // 有提醒时排程本地通知(异步,不阻塞界面)
-    void syncTaskReminder(key, task);
+    // 有提醒时排程本地通知(长时任务排程到派生的开始/结束任务)
+    syncTaskOrSpanReminders(key, task);
   }, []);
 
   const updateTask = useCallback(
     (id: string, patch: Partial<Omit<Task, 'id'>>, moveToDateKey?: string) => {
       dispatch({ type: 'UPDATE_TASK', id, patch, moveToDateKey });
       setUpdatedAt(Date.now());
-      // 找到任务所属日期,按更新后的完整任务重排提醒;迁移分组时用新日期键
+      // 找到任务所属日期,按更新后的完整任务重排提醒;长时任务重排其开始/结束派生任务
       for (const [key, tasks] of Object.entries(state)) {
         const current = tasks.find((t) => t.id === id);
         if (current) {
-          void syncTaskReminder(moveToDateKey ?? key, { ...current, ...patch });
+          const updated: Task = { ...current, ...patch };
+          if (current.kind === 'span' && !isSpanTask(updated)) {
+            void cancelTaskReminder(`${id}-start`);
+            void cancelTaskReminder(`${id}-end`);
+          }
+          syncTaskOrSpanReminders(moveToDateKey ?? key, updated);
           break;
         }
       }

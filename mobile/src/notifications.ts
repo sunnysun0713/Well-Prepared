@@ -171,3 +171,13 @@ export async function cancelTaskReminder(taskId: string): Promise<void> {
     }
   }
 }
+
+/** 清空本机已排程的全部提醒(启动水合或云端状态整体替换前调用,防止已删任务残留幽灵提醒) */
+export async function cancelAllTaskReminders(): Promise<void> {
+  if (!NOTIFICATIONS_SUPPORTED) return;
+  try {
+    await Notifications.cancelAllScheduledNotificationsAsync();
+  } catch {
+    // 忽略清空异常
+  }
+}
