@@ -21,12 +21,14 @@ import { useAiSettings } from '@/ai/settings';
 import type { ExtractedTask } from '@/ai/types';
 import { ChipButton } from '@/components/ChipButton';
 import { useTasks } from '@/data/tasks-context';
+import { syncEnabled } from '@/data/sync';
 import { useModuleNav } from '@/modules/navigation';
 import { colors, radius, shadow } from '@/theme';
 import { AiSettingsModal } from './ai-settings-modal';
 import { ImportConfirmModal } from './import-confirm-modal';
 import { ImportReminderModal } from './import-reminder-modal';
 import { PresetModal } from './preset-modal';
+import { SyncSettingsModal } from './sync-settings-modal';
 import { linkAbort } from './request-timeout';
 import { startImportBackgroundService, stopImportBackgroundService } from './background';
 import { useImportSession } from './session';
@@ -92,6 +94,7 @@ export function TaskImportScreen() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [presetOpen, setPresetOpen] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
   // 附加要求面板:默认收起,点「附加要求」开关;内容一次性,识别结束即清空
   const [extraOpen, setExtraOpen] = useState(false);
   const preset =
@@ -321,6 +324,19 @@ export function TaskImportScreen() {
           <Text style={styles.title}>任务载入</Text>
           <Text style={styles.subtitle}>拍一张照片,自动变成当天计划</Text>
         </View>
+        <Pressable
+          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          onPress={() => setSyncOpen(true)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="云同步设置"
+        >
+          <Ionicons
+            name={syncEnabled() ? 'cloud-done-outline' : 'cloud-offline-outline'}
+            size={19}
+            color={syncEnabled() ? colors.success : colors.textSecondary}
+          />
+        </Pressable>
         <Pressable
           style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           onPress={() => setExtraOpen((open) => !open)}
@@ -607,6 +623,7 @@ export function TaskImportScreen() {
         }}
       />
       <AiSettingsModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SyncSettingsModal visible={syncOpen} onClose={() => setSyncOpen(false)} />
       <PresetModal visible={presetOpen} onClose={() => setPresetOpen(false)} />
       <ImportReminderModal visible={reminderOpen} onClose={() => setReminderOpen(false)} />
     </View>
