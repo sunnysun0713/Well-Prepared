@@ -114,6 +114,8 @@ interface TasksContextValue {
   getSpanTasks: () => Task[];
   /** 按 id 查找任务(派生任务据此找到所属长时任务) */
   getTaskById: (id: string) => Task | null;
+  /** 查任务所属的日期分组键;找不到返回 null(编辑弹窗据此回显短时任务日期) */
+  getTaskDateKey: (id: string) => string | null;
   /** 在指定日期新增任务 */
   addTask: (date: Date, task: Task) => void;
   /** 按任务 id 更新;跨多天任务改变开始日期时传 moveToDateKey 迁移分组 */
@@ -294,6 +296,17 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     [state],
   );
 
+  /** 按 id 查找任务所属日期分组键;不存在时返回 null */
+  const getTaskDateKey = useCallback(
+    (id: string) => {
+      for (const [key, tasks] of Object.entries(state)) {
+        if (tasks.some((task) => task.id === id)) return key;
+      }
+      return null;
+    },
+    [state],
+  );
+
   const addTask = useCallback((date: Date, task: Task) => {
     const key = dateKeyOf(date);
     dispatch({ type: 'ADD_TASK', dateKey: key, task });
@@ -341,8 +354,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ getTasks, getSpanTasks, getTaskById, addTask, updateTask, deleteTask }),
-    [getTasks, getSpanTasks, getTaskById, addTask, updateTask, deleteTask],
+    () => ({ getTasks, getSpanTasks, getTaskById, getTaskDateKey, addTask, updateTask, deleteTask }),
+    [getTasks, getSpanTasks, getTaskById, getTaskDateKey, addTask, updateTask, deleteTask],
   );
 
   return <TasksContext.Provider value={value}>{children}</TasksContext.Provider>;

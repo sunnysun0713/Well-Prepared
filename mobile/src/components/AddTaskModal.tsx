@@ -20,6 +20,7 @@ import {
   NOTIFICATIONS_SUPPORTED,
 } from '@/notifications';
 import { DateRangeModal } from './DateRangeModal';
+import { DatePickerModal } from './DatePickerModal';
 import { NoteEditorModal, NOTE_MAX_LENGTH } from './NoteEditorModal';
 import { ReminderTimeModal } from './ReminderTimeModal';
 import { TimeRangeModal } from './TimeRangeModal';
@@ -87,7 +88,7 @@ export function AddTaskModal({
   onSkip,
   onClose,
 }: Props) {
-  const { addTask, updateTask, deleteTask } = useTasks();
+  const { addTask, updateTask, deleteTask, getTaskDateKey } = useTasks();
   const source = initialTask ?? editTask;
   const initialBaseKey = dateKeyOf(date ?? new Date());
   const [prevVisible, setPrevVisible] = useState(visible);
@@ -98,6 +99,10 @@ export function AddTaskModal({
   const [noteFocused, setNoteFocused] = useState(false);
   const [startTime, setStartTime] = useState(source?.startTime ?? '09:00');
   const [endTime, setEndTime] = useState(source?.endTime ?? '09:30');
+  // 无时间任务:只挂日期不排提醒;编辑旧任务时按当前值回显
+  const [noTime, setNoTime] = useState(
+    source ? source.startTime === '' && source.endTime === '' : false,
+  );
   const [remind, setRemind] = useState<number | null>(source?.remindAdvanceMinutes ?? null);
   const [remindSound, setRemindSound] = useState(
     source?.remindSound ?? DEFAULT_REMINDER_SOUND,
@@ -120,6 +125,10 @@ export function AddTaskModal({
   const [endDateKey, setEndDateKey] = useState(
     source?.endDateKey ?? addDaysToKey(source?.startDateKey ?? initialBaseKey, 1),
   );
+  // 短时任务所属日期:编辑时回显原分组,新增时用传入日期
+  const [singleDateKey, setSingleDateKey] = useState(
+    source ? (getTaskDateKey(source.id) ?? source.startDateKey ?? initialBaseKey) : initialBaseKey,
+  );
   const [dateOpen, setDateOpen] = useState(false);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -137,6 +146,10 @@ export function AddTaskModal({
       setKind(isSpan ? 'span' : 'short');
       setStartDateKey(source?.startDateKey ?? baseKey);
       setEndDateKey(source?.endDateKey ?? addDaysToKey(source?.startDateKey ?? baseKey, 1));
+      setSingleDateKey(
+        source ? (getTaskDateKey(source.id) ?? source.startDateKey ?? baseKey) : baseKey,
+      );
+      setNoTime(source ? source.startTime === '' && source.endTime === '' : false);
       setRemind(source?.remindAdvanceMinutes ?? null);
       setRemindSound(source?.remindSound ?? DEFAULT_REMINDER_SOUND);
       setReminderOpen(false);
@@ -169,8 +182,10 @@ export function AddTaskModal({
       return;
     }
     // 允许整段任务没有具体时刻(如 AI 从「11月5日-10日出差」提取),有值时才校验格式
-    const hasStartTime = startTime !== '';
-    const hasEndTime = endTime !== '';
+    const hasStartTime = !noTime && startTime !== '';
+    const hasEndTime = !noTime && endTime !== '';
+    const effStart = noTime ? '' : startTime;
+    const effEnd = noTime ? '' : endTime;
     if (
       (hasStartTime && !TIME_RE.test(startTime)) ||
       (hasEndTime && !TIME_RE.test(endTime))
@@ -186,8 +201,8 @@ export function AddTaskModal({
         return;
       }
       if (hasStartTime && hasEndTime) {
-        const [sh, sm] = startTime.split(':').map(Number);
-        const [eh, em] = endTime.split(':').map(Number);
+        const [sh, sm] = effStart.split(':').map(Number);
+        const [eh, em] = effEnd.split(':').map(Number);
         const startAt = new Date(
           startDate.getFullYear(),
           startDate.getMonth(),
@@ -207,7 +222,7 @@ export function AddTaskModal({
           return;
         }
       }
-    } else if (hasStartTime && hasEndTime && endTime <= startTime) {
+    } else if (hasStartTime && hasEndTime && effEnd <= effStart) {
       setError('结束时间需晚于起始时间');
       return;
     }
@@ -225,8 +240,8 @@ export function AddTaskModal({
     }
     const fields = {
       title: t,
-      startTime,
-      endTime,
+      startTime: effStart,
+      endTime: effEnd,
       note: note.trim() || undefined,
       kind: kind === 'span' ? ('span' as const) : ('short' as const),
       startDateKey: kind === 'span' ? startDateKey : undefined,
@@ -236,28 +251,27 @@ export function AddTaskModal({
       smsRemindAdvanceMinutes: smsRemind ?? undefined,
       smsRemindSound: smsRemind != null ? smsRemindSound : undefined,
     };
+    // 短时任务日期取单日选择;长时任务取开始日期
+    const startDateOf = () =>
+      kind === 'span'
+        ? parseDateKey(startDateKey) ?? date ?? new Date()
+        : parseDateKey(singleDateKey) ?? date ?? new Date();
     if (onSubmit) {
       // 导入模式:交给调用方写入任务,弹窗由调用方负责切换到下一条
-      if (!date && kind === 'short') {
-        setError('缺少任务日期');
-        return;
-      }
-      const startDate =
-        kind === 'span' ? parseDateKey(startDateKey) ?? date ?? new Date() : (date as Date);
+      const startDate = startDateOf();
       const task: Task = { id: `${dateKeyOf(startDate)}-t${Date.now()}`, ...fields };
       onSubmit(task, startDate);
       return;
     }
     if (editTask) {
-      // 编辑模式:覆盖保存原任务;跨多天任务开始日期变化时迁移到新分组
-      updateTask(editTask.id, fields, kind === 'span' ? startDateKey : undefined);
+      // 编辑模式:覆盖保存原任务;日期变化时迁移到新分组(短时取单日,长时取开始日)
+      updateTask(
+        editTask.id,
+        fields,
+        kind === 'span' ? startDateKey : singleDateKey,
+      );
     } else {
-      if (!date && kind === 'short') {
-        setError('缺少任务日期');
-        return;
-      }
-      const startDate =
-        kind === 'span' ? parseDateKey(startDateKey) ?? date ?? new Date() : (date as Date);
+      const startDate = startDateOf();
       // 任务 id 用开始日期键生成,跨多天任务也落在开始日期分组
       const task: Task = { id: `${dateKeyOf(startDate)}-t${Date.now()}`, ...fields };
       addTask(startDate, task);
@@ -354,29 +368,57 @@ export function AddTaskModal({
                 <Text style={styles.timeButtonHint}>点击设置</Text>
               </Pressable>
             </>
-          ) : null}
+          ) : (
+            <>
+              <Text style={styles.label}>日期</Text>
+              <Pressable style={styles.timeButton} onPress={() => setDateOpen(true)}>
+                <Text style={styles.timeButtonText}>{dateLabel(singleDateKey)}</Text>
+                <Text style={styles.timeButtonHint}>点击设置</Text>
+              </Pressable>
+            </>
+          )}
 
           <Text style={styles.label}>时间</Text>
-          <Pressable style={styles.timeButton} onPress={() => setTimeOpen(true)}>
-            <Text style={styles.timeButtonText}>
-              {startTime || endTime
-                ? `${startTime || '—'} ~ ${endTime || '—'}`
-                : '未设置时间'}
-            </Text>
-            <Text style={styles.timeButtonHint}>点击设置</Text>
-          </Pressable>
+          <View style={styles.noTimeRow}>
+            <Text style={styles.noTimeLabel}>无具体时间</Text>
+            <Switch
+              value={noTime}
+              onValueChange={(on) => {
+                setNoTime(on);
+                if (on) {
+                  setRemind(null);
+                  setSmsRemind(null);
+                }
+              }}
+              trackColor={{ false: '#D1D5DB', true: '#C7D2FE' }}
+              thumbColor={noTime ? ACCENT : '#F3F4F6'}
+            />
+          </View>
+          {noTime ? (
+            <Text style={styles.noTimeHint}>只按日期安排,不排提醒;随时可关回设置时刻</Text>
+          ) : (
+            <Pressable style={styles.timeButton} onPress={() => setTimeOpen(true)}>
+              <Text style={styles.timeButtonText}>
+                {startTime || endTime
+                  ? `${startTime || '—'} ~ ${endTime || '—'}`
+                  : '未设置时间'}
+              </Text>
+              <Text style={styles.timeButtonHint}>点击设置</Text>
+            </Pressable>
+          )}
 
           <Text style={styles.label}>闹钟提醒</Text>
-          <View style={styles.reminderRow}>
+          <View style={[styles.reminderRow, noTime && styles.reminderRowDisabled]}>
             <Switch
               value={remind != null}
+              disabled={noTime}
               onValueChange={(on) => setRemind(on ? (remind ?? 10) : null)}
               trackColor={{ false: '#D1D5DB', true: '#C7D2FE' }}
               thumbColor={remind != null ? ACCENT : '#F3F4F6'}
             />
             <Pressable
-              style={[styles.reminderButton, remind == null && styles.reminderButtonDisabled]}
-              disabled={remind == null}
+              style={[styles.reminderButton, (remind == null || noTime) && styles.reminderButtonDisabled]}
+              disabled={remind == null || noTime}
               onPress={() => setReminderOpen(true)}
             >
               <Text style={styles.reminderButtonText}>
@@ -387,16 +429,17 @@ export function AddTaskModal({
           </View>
 
           <Text style={styles.label}>短信提醒</Text>
-          <View style={styles.reminderRow}>
+          <View style={[styles.reminderRow, noTime && styles.reminderRowDisabled]}>
             <Switch
               value={smsRemind != null}
+              disabled={noTime}
               onValueChange={(on) => setSmsRemind(on ? (smsRemind ?? 10) : null)}
               trackColor={{ false: '#D1D5DB', true: '#C7D2FE' }}
               thumbColor={smsRemind != null ? ACCENT : '#F3F4F6'}
             />
             <Pressable
-              style={[styles.reminderButton, smsRemind == null && styles.reminderButtonDisabled]}
-              disabled={smsRemind == null}
+              style={[styles.reminderButton, (smsRemind == null || noTime) && styles.reminderButtonDisabled]}
+              disabled={smsRemind == null || noTime}
               onPress={() => setSmsReminderOpen(true)}
             >
               <Text style={styles.reminderButtonText}>
@@ -473,7 +516,7 @@ export function AddTaskModal({
       />
 
       <DateRangeModal
-        visible={dateOpen}
+        visible={dateOpen && kind === 'span'}
         subtitle={title}
         initialStartKey={startDateKey}
         initialEndKey={endDateKey}
@@ -481,6 +524,17 @@ export function AddTaskModal({
         onConfirm={(start, end) => {
           setStartDateKey(start);
           setEndDateKey(end);
+          setDateOpen(false);
+        }}
+      />
+
+      <DatePickerModal
+        visible={dateOpen && kind === 'short'}
+        subtitle={title}
+        initialKey={singleDateKey}
+        onCancel={() => setDateOpen(false)}
+        onConfirm={(key) => {
+          setSingleDateKey(key);
           setDateOpen(false);
         }}
       />
@@ -669,6 +723,30 @@ const styles = StyleSheet.create({
   timeButtonHint: {
     fontSize: 11,
     color: '#9CA3AF',
+  },
+  noTimeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 40,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    backgroundColor: '#FFFFFF',
+  },
+  noTimeLabel: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#374151',
+  },
+  noTimeHint: {
+    fontSize: 11,
+    color: '#9CA3AF',
+    marginTop: 4,
+  },
+  reminderRowDisabled: {
+    opacity: 0.5,
   },
   reminderRow: {
     flexDirection: 'row',

@@ -39,22 +39,28 @@ export function TaskCard({ task, past, onJumpToDate }: Props) {
 
   return (
     <View style={[styles.card, task.favorite && styles.cardFavorite, past && styles.past]}>
-      {hasTime && (
-        <Pressable
-          onPress={() => (derived ? setAddOpen(true) : setTimeOpen(true))}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={
-            derived
-              ? `编辑长时任务,当前 ${task.startTime || '未设'} 至 ${task.endTime || '未设'}`
-              : `修改时间,当前 ${task.startTime || '未设'} 至 ${task.endTime || '未设'}`
-          }
-          style={({ pressed }) => [styles.timeCol, pressed && styles.pressed]}
-        >
-          <Text style={styles.time}>{task.startTime || '—'}</Text>
-          <Text style={styles.timeEnd}>{task.endTime || '—'}</Text>
-        </Pressable>
-      )}
+      <Pressable
+        onPress={() => (derived ? setAddOpen(true) : setTimeOpen(true))}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel={
+          derived
+            ? `编辑长时任务,当前 ${task.startTime || '未设'} 至 ${task.endTime || '未设'}`
+            : hasTime
+              ? `修改时间,当前 ${task.startTime || '未设'} 至 ${task.endTime || '未设'}`
+              : '无具体时间,点击设置'
+        }
+        style={({ pressed }) => [styles.timeCol, pressed && styles.pressed]}
+      >
+        {hasTime ? (
+          <>
+            <Text style={styles.time}>{task.startTime || '—'}</Text>
+            <Text style={styles.timeEnd}>{task.endTime || '—'}</Text>
+          </>
+        ) : (
+          <Text style={styles.timeAllDay}>全天</Text>
+        )}
+      </Pressable>
 
       <View style={styles.body}>
         <View style={styles.titleRow}>
@@ -185,6 +191,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textMuted,
     fontVariant: ['tabular-nums'],
+  },
+  /** 无具体时间任务的日期列占位:点按可进入设置补时间 */
+  timeAllDay: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textMuted,
   },
   body: {
     flex: 1,
