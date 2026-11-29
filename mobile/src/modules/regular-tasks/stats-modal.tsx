@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { dateKeyOf, dayIndex } from '@/data/tasks';
 import { colors, radius, shadow } from '@/theme';
+import { demoShowTodayStates } from './demo';
 import {
   hasAnyProgress,
   isDayCompleted,
@@ -271,6 +272,55 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
                 })}
               </View>
             </View>
+
+            {/* 测试预览(?demo=today):把「今天」的三种状态排在一起,正常使用不显示 */}
+            {demoShowTodayStates() ? (
+              <View style={styles.previewCard}>
+                <View style={styles.previewHeader}>
+                  <Text style={styles.previewTitle}>今日显示预览</Text>
+                  <View style={styles.previewTag}>
+                    <Text style={styles.previewTagText}>仅测试</Text>
+                  </View>
+                </View>
+                <View style={styles.previewRow}>
+                  <View style={styles.previewItem}>
+                    <View style={[styles.todayBall, styles.todayBallDone]}>
+                      <Text
+                        style={[styles.dayText, styles.dayTextStrong, styles.dayTextDone]}
+                      >
+                        {today.getDate()}
+                      </Text>
+                    </View>
+                    <Text style={styles.previewLabel}>已完成</Text>
+                  </View>
+                  <View style={styles.previewItem}>
+                    <View style={[styles.todayBall, styles.todayBallPartial]}>
+                      <Text
+                        style={[
+                          styles.dayText,
+                          styles.dayTextStrong,
+                          styles.dayTextPartial,
+                        ]}
+                      >
+                        {today.getDate()}
+                      </Text>
+                    </View>
+                    <Text style={styles.previewLabel}>部分完成</Text>
+                  </View>
+                  <View style={styles.previewItem}>
+                    <View style={[styles.todayBall, styles.todayBallEmpty]}>
+                      <Text style={[styles.dayText, styles.dayTextStrong]}>
+                        {today.getDate()}
+                      </Text>
+                    </View>
+                    <Text style={styles.previewLabel}>未开始</Text>
+                  </View>
+                </View>
+                <Text style={styles.previewHint}>
+                  今天始终是独立圆球,不并入打卡带;即使被保护卡覆盖也不显示电池。
+                </Text>
+              </View>
+            ) : null}
 
             {/* 底部:断电保护卡 */}
             <View style={styles.protectCard}>
@@ -546,6 +596,55 @@ const styles = StyleSheet.create({
     borderColor: BATTERY_GOLD,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  /** 测试预览卡:今天三种状态并排展示(仅 ?demo=today) */
+  previewCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 20,
+    padding: 16,
+    gap: 12,
+    ...shadow.card,
+  },
+  previewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  previewTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  previewTag: {
+    height: 20,
+    paddingHorizontal: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.warningSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.warningText,
+  },
+  previewRow: {
+    flexDirection: 'row',
+  },
+  previewItem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 8,
+  },
+  previewLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: colors.textSecondary,
+  },
+  previewHint: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: colors.textMuted,
   },
   protectCard: {
     backgroundColor: colors.surface,
