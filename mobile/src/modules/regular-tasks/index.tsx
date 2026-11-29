@@ -12,7 +12,6 @@ import { RenamePlanModal } from './rename-plan-modal';
 import { isDayCompleted, isStudyDay } from './plan';
 import { StatsModal } from './stats-modal';
 import { useRegularPlans } from './store';
-import { StreakCard } from './streak-card';
 import type { RegularPlan } from './types';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -174,8 +173,6 @@ export function RegularTasksScreen() {
                   onOpenStats={() => setStatsOpen(true)}
                   onOpenActions={() => setActionsOpen(true)}
                 />
-
-                <StreakCard plan={plan} today={now} onPress={() => setStatsOpen(true)} />
               </>
             ) : null}
           </>
