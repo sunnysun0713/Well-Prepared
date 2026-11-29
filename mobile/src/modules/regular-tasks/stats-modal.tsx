@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { dateKeyOf, dayIndex } from '@/data/tasks';
 import { colors, radius, shadow } from '@/theme';
 import {
@@ -114,9 +115,20 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
       <View style={styles.backdrop}>
         {/* 遮罩是卡片的兄弟层,点空白处关闭 */}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={styles.card}>
-          {/* 顶部:连续不断电 */}
-          <View style={styles.hero}>
+        <LinearGradient
+          colors={['#E4F0FF', '#F3F9FF', '#FFFFFF']}
+          locations={[0, 0.5, 1]}
+          start={{ x: 0.1, y: 0 }}
+          end={{ x: 0.9, y: 1 }}
+          style={styles.card}
+        >
+          {/* 顶部:连续不断电(蓝色渐变) */}
+          <LinearGradient
+            colors={['#C4DDFF', '#E9F3FF']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.hero}
+          >
             <Pressable
               onPress={onClose}
               hitSlop={8}
@@ -138,7 +150,7 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
             <View style={styles.boltWrap}>
               <Ionicons name="flash" size={30} color={colors.onPrimary} />
             </View>
-          </View>
+          </LinearGradient>
 
           <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
             {/* 月历:连续学习日连成紫色打卡带 */}
@@ -244,7 +256,7 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
               </View>
             </View>
           </ScrollView>
-        </View>
+        </LinearGradient>
       </View>
     </Modal>
   );
@@ -263,7 +275,6 @@ const styles = StyleSheet.create({
     maxWidth: 400,
     maxHeight: '92%',
     borderRadius: 24,
-    backgroundColor: '#F7F5FE',
     overflow: 'hidden',
     ...shadow.card,
   },
@@ -271,7 +282,6 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingHorizontal: 16,
     paddingBottom: 18,
-    backgroundColor: '#EFEAFE',
   },
   backButton: {
     width: 36,
@@ -455,7 +465,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 20,
-    backgroundColor: '#EFEAFE',
+    backgroundColor: '#E7F1FF',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -479,7 +489,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: '#EFEAFE',
+    backgroundColor: '#E7F1FF',
   },
   protectFooterLabel: {
     fontSize: 12,

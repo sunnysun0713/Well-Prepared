@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+import { dateKeyOf } from '@/data/tasks';
 import type { RegularGroup, RegularPlan } from './types';
 
 /** 规律任务存档键:计划列表 + 当前选中的计划 */
@@ -109,6 +111,48 @@ function parseStored(raw: string): StoredState | null {
   } catch {
     return null;
   }
+}
+
+/** 预览开关:Web 端带 ?demo=streak10 时注入一份连续学习 10 天的示例计划 */
+function demoPreviewRequested(): boolean {
+  if (Platform.OS !== 'web') return false;
+  try {
+    const search =
+      (globalThis as { location?: { search?: string } }).location?.search ?? '';
+    return new URLSearchParams(search).get('demo') === 'streak10';
+  } catch {
+    return false;
+  }
+}
+
+/** 构造连续 10 天(含今天)有学习记录的示例计划,用于查看学习统计效果 */
+function buildStreakDemoPlan(today: Date): RegularPlan {
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 9);
+  const progress: Record<string, Record<string, number>> = {};
+  for (let i = 0; i < 10; i += 1) {
+    const day = new Date(start);
+    day.setDate(start.getDate() + i);
+    // 今天只完成一部分:日历上今日为浅色打卡带 + 金色描边
+    progress[dateKeyOf(day)] =
+      i === 9 ? { 'group-1': 1, 'group-2': 1 } : { 'group-1': 1, 'group-2': 2 };
+  }
+  return {
+    id: 'demo-streak-10',
+    title: '六级冲刺(预览)',
+    summary: '',
+    startDateKey: dateKeyOf(start),
+    durationDays: 30,
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    unitLabel: '词',
+    dailyTip: '',
+    dailyMinutes: 60,
+    groups: [
+      { id: 'group-1', label: '新学', dailyAmount: 1, unitsEach: 100 },
+      { id: 'group-2', label: '复习', dailyAmount: 2, unitsEach: 50 },
+    ],
+    progress,
+    createdAt: Date.now(),
+  };
 }
 
 type Action =
@@ -218,10 +262,17 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
         raw = null;
       }
       if (cancelled) return;
-      if (raw) {
-        const parsed = parseStored(raw);
-        if (parsed) dispatch({ type: 'REPLACE', state: parsed });
+      let initial: StoredState | null = raw ? parseStored(raw) : null;
+      // 预览:?demo=streak10 注入连续 10 天示例计划并选中
+      if (demoPreviewRequested()) {
+        const demo = buildStreakDemoPlan(new Date());
+        const base = initial ?? DEFAULT_STATE;
+        initial = {
+          plans: [demo, ...base.plans.filter((plan) => plan.id !== demo.id)],
+          activePlanId: demo.id,
+        };
       }
+      if (initial) dispatch({ type: 'REPLACE', state: initial });
       setHydrated(true);
     })();
     return () => {
