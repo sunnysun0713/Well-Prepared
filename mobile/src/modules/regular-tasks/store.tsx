@@ -1,0 +1,284 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+  type ReactNode,
+} from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { RegularGroup, RegularPlan } from './types';
+
+/** 规律任务存档键:计划列表 + 当前选中的计划 */
+const STORAGE_KEY = 'regular-plans-v1';
+
+interface StoredState {
+  plans: RegularPlan[];
+  activePlanId: string;
+}
+
+const DEFAULT_STATE: StoredState = { plans: [], activePlanId: '' };
+
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function asInt(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
+function parseGroup(value: unknown): RegularGroup | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const id = asString(raw.id);
+  const label = asString(raw.label).trim();
+  if (!id || !label) return null;
+  return {
+    id,
+    label: label.slice(0, 6),
+    dailyAmount: asInt(raw.dailyAmount, 1, 99, 1),
+    unitsEach: asInt(raw.unitsEach, 1, 1_000_000, 1),
+  };
+}
+
+function parseProgress(value: unknown): Record<string, Record<string, number>> {
+  if (typeof value !== 'object' || value === null) return {};
+  const progress: Record<string, Record<string, number>> = {};
+  for (const [key, byGroup] of Object.entries(value)) {
+    if (typeof byGroup !== 'object' || byGroup === null) continue;
+    const counts: Record<string, number> = {};
+    for (const [groupId, count] of Object.entries(byGroup)) {
+      if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
+        counts[groupId] = Math.floor(count);
+      }
+    }
+    if (Object.keys(counts).length > 0) progress[key] = counts;
+  }
+  return progress;
+}
+
+function parsePlan(value: unknown): RegularPlan | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const id = asString(raw.id);
+  const title = asString(raw.title).trim();
+  if (!id || !title) return null;
+  const groups = Array.isArray(raw.groups)
+    ? raw.groups.map(parseGroup).filter((g): g is RegularGroup => g !== null)
+    : [];
+  if (groups.length === 0) return null;
+  return {
+    id,
+    title: title.slice(0, 24),
+    summary: asString(raw.summary).slice(0, 120),
+    startDateKey: asString(raw.startDateKey),
+    durationDays: asInt(raw.durationDays, 1, 3650, 30),
+    weekdays: Array.isArray(raw.weekdays)
+      ? [...new Set(raw.weekdays.filter((d): d is number => typeof d === 'number' && d >= 0 && d <= 6))]
+      : [],
+    unitLabel: asString(raw.unitLabel, '项').slice(0, 6) || '项',
+    dailyTip: asString(raw.dailyTip).slice(0, 200),
+    dailyMinutes:
+      typeof raw.dailyMinutes === 'number' && Number.isFinite(raw.dailyMinutes)
+        ? Math.max(1, Math.min(720, Math.round(raw.dailyMinutes)))
+        : null,
+    groups,
+    progress: parseProgress(raw.progress),
+    createdAt:
+      typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
+        ? raw.createdAt
+        : Date.now(),
+  };
+}
+
+function parseStored(raw: string): StoredState | null {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const plans = Array.isArray(parsed.plans)
+      ? parsed.plans.map(parsePlan).filter((p): p is RegularPlan => p !== null)
+      : [];
+    const activePlanId =
+      typeof parsed.activePlanId === 'string' &&
+      plans.some((plan) => plan.id === parsed.activePlanId)
+        ? parsed.activePlanId
+        : plans[0]?.id ?? '';
+    return { plans, activePlanId };
+  } catch {
+    return null;
+  }
+}
+
+type Action =
+  | { type: 'REPLACE'; state: StoredState }
+  | { type: 'ADD'; plan: RegularPlan }
+  | { type: 'DELETE'; id: string }
+  | { type: 'ACTIVE'; id: string }
+  | { type: 'INCREMENT'; planId: string; dateKey: string; groupId: string }
+  | { type: 'COMPLETE_DAY'; planId: string; dateKey: string };
+
+function withActive(state: StoredState, plans: RegularPlan[]): StoredState {
+  const activePlanId = plans.some((plan) => plan.id === state.activePlanId)
+    ? state.activePlanId
+    : plans[0]?.id ?? '';
+  return { plans, activePlanId };
+}
+
+function reducer(state: StoredState, action: Action): StoredState {
+  switch (action.type) {
+    case 'REPLACE':
+      return action.state;
+    case 'ADD':
+      return { plans: [...state.plans, action.plan], activePlanId: action.plan.id };
+    case 'DELETE':
+      return withActive(
+        state,
+        state.plans.filter((plan) => plan.id !== action.id),
+      );
+    case 'ACTIVE':
+      return state.plans.some((plan) => plan.id === action.id)
+        ? { ...state, activePlanId: action.id }
+        : state;
+    case 'INCREMENT':
+      return {
+        ...state,
+        plans: state.plans.map((plan) => {
+          if (plan.id !== action.planId) return plan;
+          const group = plan.groups.find((g) => g.id === action.groupId);
+          if (!group) return plan;
+          const day = plan.progress[action.dateKey] ?? {};
+          const current = day[action.groupId] ?? 0;
+          if (current >= group.dailyAmount) return plan;
+          return {
+            ...plan,
+            progress: {
+              ...plan.progress,
+              [action.dateKey]: { ...day, [action.groupId]: current + 1 },
+            },
+          };
+        }),
+      };
+    case 'COMPLETE_DAY':
+      return {
+        ...state,
+        plans: state.plans.map((plan) => {
+          if (plan.id !== action.planId) return plan;
+          const day = { ...(plan.progress[action.dateKey] ?? {}) };
+          for (const group of plan.groups) {
+            day[group.id] = group.dailyAmount;
+          }
+          return {
+            ...plan,
+            progress: { ...plan.progress, [action.dateKey]: day },
+          };
+        }),
+      };
+  }
+}
+
+interface RegularPlansValue {
+  plans: RegularPlan[];
+  activePlanId: string;
+  setActivePlanId: (id: string) => void;
+  addPlan: (plan: RegularPlan) => void;
+  deletePlan: (id: string) => void;
+  /** 完成某组的一次(组)任务 */
+  incrementGroup: (planId: string, dateKey: string, groupId: string) => void;
+  /** 一键打卡:完成当天全部要求 */
+  completeDay: (planId: string, dateKey: string) => void;
+}
+
+const RegularPlansContext = createContext<RegularPlansValue | null>(null);
+
+/** 规律任务数据提供者:AsyncStorage 持久化,挂在应用根部以保留跨模块状态 */
+export function RegularPlansProvider({ children }: { children: ReactNode }) {
+  const [state, dispatch] = useReducer(reducer, DEFAULT_STATE);
+  // 本地存档读取完成后才允许回写,避免用空数据覆盖存档
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      let raw: string | null = null;
+      try {
+        raw = await AsyncStorage.getItem(STORAGE_KEY);
+      } catch {
+        raw = null;
+      }
+      if (cancelled) return;
+      if (raw) {
+        const parsed = parseStored(raw);
+        if (parsed) dispatch({ type: 'REPLACE', state: parsed });
+      }
+      setHydrated(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)).catch(() => {
+      // 保存失败不影响本次使用,下次变更时重试
+    });
+  }, [hydrated, state]);
+
+  const setActivePlanId = useCallback((id: string) => {
+    dispatch({ type: 'ACTIVE', id });
+  }, []);
+
+  const addPlan = useCallback((plan: RegularPlan) => {
+    dispatch({ type: 'ADD', plan });
+  }, []);
+
+  const deletePlan = useCallback((id: string) => {
+    dispatch({ type: 'DELETE', id });
+  }, []);
+
+  const incrementGroup = useCallback(
+    (planId: string, dateKey: string, groupId: string) => {
+      dispatch({ type: 'INCREMENT', planId, dateKey, groupId });
+    },
+    [],
+  );
+
+  const completeDay = useCallback((planId: string, dateKey: string) => {
+    dispatch({ type: 'COMPLETE_DAY', planId, dateKey });
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      plans: state.plans,
+      activePlanId: state.activePlanId,
+      setActivePlanId,
+      addPlan,
+      deletePlan,
+      incrementGroup,
+      completeDay,
+    }),
+    [
+      state.plans,
+      state.activePlanId,
+      setActivePlanId,
+      addPlan,
+      deletePlan,
+      incrementGroup,
+      completeDay,
+    ],
+  );
+
+  return (
+    <RegularPlansContext.Provider value={value}>{children}</RegularPlansContext.Provider>
+  );
+}
+
+export function useRegularPlans(): RegularPlansValue {
+  const ctx = useContext(RegularPlansContext);
+  if (!ctx) {
+    throw new Error('useRegularPlans 必须在 RegularPlansProvider 内使用');
+  }
+  return ctx;
+}

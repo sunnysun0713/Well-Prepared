@@ -37,11 +37,16 @@ export const PROVIDERS: VisionProvider[] = PROVIDER_CONFIGS.map((config) =>
 );
 
 /**
- * 按 id 取服务,未知 id 兜底为第一个可用服务。
+ * 按 id 取服务配置,未知 id 兜底为第一个可用服务。
  * customModel 为空串或服务商不支持自定义时,使用该服务的默认模型。
  */
-export function getProvider(id: string, customModel?: string): VisionProvider {
+export function getProviderConfig(id: string, customModel?: string): CompatConfig {
   const config = PROVIDER_CONFIGS.find((p) => p.id === id) ?? PROVIDER_CONFIGS[0];
   const model = config.customModel && customModel?.trim() ? customModel.trim() : config.model;
-  return createOpenAICompatProvider({ ...config, model });
+  return { ...config, model };
+}
+
+/** 按 id 取视觉服务(图片任务提取用) */
+export function getProvider(id: string, customModel?: string): VisionProvider {
+  return createOpenAICompatProvider(getProviderConfig(id, customModel));
 }

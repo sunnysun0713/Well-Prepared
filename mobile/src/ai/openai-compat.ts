@@ -21,6 +21,46 @@ interface CompatResponse {
   choices?: { message?: { content?: unknown } }[];
 }
 
+/** 纯文本对话消息(用于规律任务的学习计划生成等非视觉场景) */
+export interface TextChatMessage {
+  role: 'system' | 'user';
+  content: string;
+}
+
+/** OpenAI 兼容纯文本对话:返回模型输出的原始文本 */
+export async function chatCompletion(
+  config: CompatConfig,
+  apiKey: string,
+  messages: TextChatMessage[],
+  signal?: AbortSignal,
+  temperature = 0.35,
+): Promise<string> {
+  const res = await fetch(config.baseUrl, {
+    method: 'POST',
+    signal,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({ model: config.model, messages, temperature }),
+  });
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('API Key 无效或已过期,请到设置中检查');
+  }
+  if (!res.ok) {
+    throw new Error(`AI 服务请求失败(HTTP ${res.status}),请稍后重试`);
+  }
+  const data = (await res.json()) as CompatResponse;
+  const text =
+    typeof data.choices?.[0]?.message?.content === 'string'
+      ? data.choices[0].message.content
+      : '';
+  if (!text) {
+    throw new Error('AI 返回内容为空,请重试');
+  }
+  return text;
+}
+
 export function createOpenAICompatProvider(config: CompatConfig): VisionProvider {
   return {
     id: config.id,

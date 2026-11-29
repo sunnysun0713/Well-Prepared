@@ -1,6 +1,7 @@
 import { dailyTasksModule } from './daily-tasks/module';
 import { calendarModule } from './calendar/module';
 import { taskImportModule } from './task-import/module';
+import { regularTasksModule } from './regular-tasks/module';
 import type { AppModule } from './types';
 
 /**
@@ -11,6 +12,7 @@ export const MODULES: AppModule[] = [
   dailyTasksModule,
   calendarModule,
   taskImportModule,
+  regularTasksModule,
 ];
 
 export function getModule(id: string): AppModule | undefined {

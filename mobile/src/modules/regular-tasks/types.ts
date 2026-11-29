@@ -1,0 +1,37 @@
+/** 规律任务:长期计划的数据类型。 */
+
+/** 计划中的一类每日任务组,如「新学」「复习」 */
+export interface RegularGroup {
+  id: string;
+  /** 任务组名称,2–4 字,如 新学 / 复习 / 听课 */
+  label: string;
+  /** 每天需要完成的组数 */
+  dailyAmount: number;
+  /** 每组对应的进度单位数量(如每组 100 词),用于换算总进度 */
+  unitsEach: number;
+}
+
+/** 一份长期规律计划 */
+export interface RegularPlan {
+  id: string;
+  /** 计划标题,卡片顶部展示 */
+  title: string;
+  /** 一句话说明 */
+  summary: string;
+  /** 开始日期键 'YYYY-M-D' */
+  startDateKey: string;
+  /** 计划自然日跨度(含休息日) */
+  durationDays: number;
+  /** 每周学习日 0=周日 … 6=周六;空数组表示每天 */
+  weekdays: number[];
+  /** 进度单位,如 词 / 页 / 课 / 组 */
+  unitLabel: string;
+  /** 每日完成要点(来自 AI 或本地示例) */
+  dailyTip: string;
+  /** 每天可用时长(分钟);未填写为 null */
+  dailyMinutes: number | null;
+  groups: RegularGroup[];
+  /** 打卡记录:dateKey → groupId → 已完成组数 */
+  progress: Record<string, Record<string, number>>;
+  createdAt: number;
+}

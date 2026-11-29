@@ -31,7 +31,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** 任务载入设置弹窗:顶部左右切换「AI 设置」与「云同步」两个界面 */
+/** 通用设置弹窗:顶部左右切换「AI 设置」与「云同步」两个界面 */
 export function AiSettingsModal({ visible, onClose }: Props) {
   const { settings, updateSettings } = useAiSettings();
   const [prevVisible, setPrevVisible] = useState(visible);
