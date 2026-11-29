@@ -6,6 +6,7 @@ import { ReminderOptionsProvider } from '@/data/reminder-options';
 import { loadSyncUrlOverride } from '@/data/sync';
 import { TasksProvider } from '@/data/tasks-context';
 import { ModuleNavProvider } from '@/modules/navigation';
+import { ModuleOrderProvider } from '@/modules/order';
 import { RegularPlansProvider } from '@/modules/regular-tasks/store';
 import { ImportSessionProvider } from '@/modules/task-import/session';
 import { ensureNotificationChannel } from '@/notifications';
@@ -24,21 +25,23 @@ export default function RootLayout() {
 
   return (
     <ReminderOptionsProvider>
-      <ModuleNavProvider>
-        <TasksProvider>
-          <AiSettingsProvider>
-            <RegularPlansProvider>
-              <ImportSessionProvider>
-                <StatusBar style="dark" />
-                <Stack>
-                  <Stack.Screen name="index" options={{ headerShown: false }} />
-                  <Stack.Screen name="module-manager" options={{ title: '管理模块' }} />
-                </Stack>
-              </ImportSessionProvider>
-            </RegularPlansProvider>
-          </AiSettingsProvider>
-        </TasksProvider>
-      </ModuleNavProvider>
+      <ModuleOrderProvider>
+        <ModuleNavProvider>
+          <TasksProvider>
+            <AiSettingsProvider>
+              <RegularPlansProvider>
+                <ImportSessionProvider>
+                  <StatusBar style="dark" />
+                  <Stack>
+                    <Stack.Screen name="index" options={{ headerShown: false }} />
+                    <Stack.Screen name="module-manager" options={{ title: '管理模块' }} />
+                  </Stack>
+                </ImportSessionProvider>
+              </RegularPlansProvider>
+            </AiSettingsProvider>
+          </TasksProvider>
+        </ModuleNavProvider>
+      </ModuleOrderProvider>
     </ReminderOptionsProvider>
   );
 }

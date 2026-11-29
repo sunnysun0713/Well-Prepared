@@ -1,9 +1,20 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { MODULES } from '@/modules/registry';
+import type { AppModule } from '@/modules/types';
 import { colors, radius } from '@/theme';
 
 interface Props {
+  /** 按用户自定义顺序排列的模块 */
+  modules: AppModule[];
   /** 当前激活模块 id */
   activeId: string;
   /** 选中某个模块 */
@@ -13,21 +24,67 @@ interface Props {
 }
 
 /** 顶部模块选择栏:分段式模块切换 + 右侧「管理模块」图标按钮 */
-export function ModuleBar({ activeId, onSelect, onManage }: Props) {
+export function ModuleBar({ modules, activeId, onSelect, onManage }: Props) {
+  // 记录每个模块的起始位置,横向滚动按模块吸附(一次挪动一个模块)
+  const [offsets, setOffsets] = useState<number[]>([]);
+  const recordOffset = (index: number, x: number) => {
+    setOffsets((prev) => {
+      if (prev[index] === x) return prev;
+      const next = [...prev];
+      next[index] = x;
+      return next;
+    });
+  };
+  const snapOffsets = offsets
+    .filter((value): value is number => typeof value === 'number')
+    .sort((a, b) => a - b);
+
+  // Web 端 snapToOffsets 不生效:滚动停止后手动吸附到最近的模块起点
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const snapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastX = useRef(0);
+  useEffect(
+    () => () => {
+      if (snapTimer.current) clearTimeout(snapTimer.current);
+    },
+    [],
+  );
+  const handleScroll = (x: number) => {
+    lastX.current = x;
+    if (Platform.OS !== 'web' || snapOffsets.length === 0) return;
+    if (snapTimer.current) clearTimeout(snapTimer.current);
+    snapTimer.current = setTimeout(() => {
+      const target = snapOffsets.reduce(
+        (best, offset) =>
+          Math.abs(offset - lastX.current) < Math.abs(best - lastX.current) ? offset : best,
+        snapOffsets[0],
+      );
+      if (Math.abs(target - lastX.current) <= 1) return;
+      scrollRef.current?.scrollTo({ x: target, animated: true });
+    }, 160);
+  };
+
   return (
     <View style={styles.container}>
       <ScrollView
+        ref={scrollRef}
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.scroll}
         contentContainerStyle={styles.content}
+        snapToOffsets={snapOffsets.length > 1 ? snapOffsets : undefined}
+        decelerationRate="fast"
+        disableIntervalMomentum
+        scrollEventThrottle={16}
+        onScroll={(e) => handleScroll(e.nativeEvent.contentOffset.x)}
       >
-        {MODULES.map((m) => {
+        {modules.map((m, index) => {
           const active = m.id === activeId;
           return (
             <Pressable
               key={m.id}
               onPress={() => onSelect(m.id)}
+              onLayout={(e) => recordOffset(index, e.nativeEvent.layout.x)}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               style={({ pressed }) => [
