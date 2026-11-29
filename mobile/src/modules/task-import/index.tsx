@@ -355,7 +355,7 @@ export function TaskImportScreen() {
           accessibilityLabel="附加要求"
         >
           <Ionicons
-            name="create-outline"
+            name="pencil-outline"
             size={19}
             color={extraRequirements.trim() ? colors.onPrimary : colors.textSecondary}
           />
