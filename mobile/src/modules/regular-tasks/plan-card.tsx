@@ -4,13 +4,11 @@ import { dateKeyOf, dayIndex, parseDateKey } from '@/data/tasks';
 import { colors, radius, shadow } from '@/theme';
 import {
   completedInGroup,
-  completedUnits,
   formatDate,
   isStudyDay,
   nextStudyDay,
   planEndDateKey,
   progressRatio,
-  totalUnits,
 } from './plan';
 import type { RegularPlan } from './types';
 
@@ -34,8 +32,6 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
   const studyToday = isStudyDay(plan, today);
   const ratio = progressRatio(plan);
   const percent = Math.round(ratio * 100);
-  const done = completedUnits(plan);
-  const total = totalUnits(plan);
 
   const statusText = (() => {
     if (!started) {
@@ -78,7 +74,7 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
       <Pressable
         onPress={onOpenStats}
         accessibilityRole="button"
-        accessibilityLabel={`总进度 ${done}/${total} ${plan.unitLabel},点击查看统计`}
+        accessibilityLabel={`总进度 ${percent}%,点击查看统计`}
         style={({ pressed }) => [styles.progressRow, pressed && styles.pressed]}
       >
         <View style={styles.progressTrack}>
@@ -89,9 +85,7 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
             ]}
           />
         </View>
-        <Text style={styles.progressText}>
-          {done}/{total} {plan.unitLabel}
-        </Text>
+        <Text style={styles.progressText}>{percent}%</Text>
         <Ionicons name="chevron-forward" size={14} color={colors.primary} />
       </Pressable>
 

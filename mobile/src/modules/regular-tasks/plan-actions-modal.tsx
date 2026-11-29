@@ -4,11 +4,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { parseDateKey } from '@/data/tasks';
 import { colors, radius, shadow } from '@/theme';
 import {
-  completedUnits,
   formatDate,
   planEndDate,
   progressRatio,
-  totalUnits,
   weekdayText,
 } from './plan';
 import type { RegularPlan } from './types';
@@ -45,8 +43,6 @@ export function PlanActionsModal({
   const start = parseDateKey(plan.startDateKey);
   const end = planEndDate(plan);
   const percent = Math.round(progressRatio(plan) * 100);
-  const done = completedUnits(plan);
-  const total = totalUnits(plan);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -82,9 +78,7 @@ export function PlanActionsModal({
             </View>
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>总进度</Text>
-              <Text style={styles.infoValue}>
-                {done} / {total} {plan.unitLabel}({percent}%)
-              </Text>
+              <Text style={styles.infoValue}>{percent}%</Text>
             </View>
           </View>
 
