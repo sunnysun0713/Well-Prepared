@@ -167,7 +167,6 @@ export function CalendarScreen() {
             <Text style={styles.monthTitle}>
               {viewYear}年{viewMonth + 1}月
             </Text>
-            <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
           </Pressable>
           <Pressable
             onPress={goNextMonth}
@@ -278,7 +277,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
     height: 36,
     paddingHorizontal: 12,
     borderRadius: radius.pill,
