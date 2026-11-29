@@ -23,8 +23,8 @@ interface Props {
   onClose: () => void;
 }
 
-/** 日历电池轮廓的黑色边框 */
-const BATTERY_BORDER = '#111827';
+/** 日历电池轮廓的金色(参考设计稿) */
+const BATTERY_GOLD = '#F9E373';
 
 interface DayInfo {
   day: number;
@@ -524,28 +524,26 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontWeight: '700',
   },
-  /** 断电日:镂空电池轮廓,黑色边框,内部透出打卡带颜色 */
+  /** 断电日:金色电池,粗边框 + 实心电池头,内部透出打卡带颜色 */
   batteryWrap: {
     alignItems: 'center',
     justifyContent: 'center',
     transform: [{ translateY: -2 }],
   },
   batteryCap: {
-    width: 10,
-    height: 4,
-    borderWidth: 2,
-    borderBottomWidth: 0,
-    borderColor: BATTERY_BORDER,
+    width: 12,
+    height: 6,
+    backgroundColor: BATTERY_GOLD,
     borderTopLeftRadius: 3,
     borderTopRightRadius: 3,
-    marginBottom: -1,
+    marginBottom: -2,
   },
   batteryBody: {
-    width: 34,
+    width: 28,
     height: 36,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: BATTERY_BORDER,
+    borderRadius: 8,
+    borderWidth: 2.5,
+    borderColor: BATTERY_GOLD,
     alignItems: 'center',
     justifyContent: 'center',
   },
