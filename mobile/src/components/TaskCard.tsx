@@ -66,9 +66,7 @@ export function TaskCard({ task, past, timeConflict, onJumpToDate }: Props) {
             <Text style={[styles.time, timeConflict && styles.timeConflict]}>
               {task.startTime || '—'}
             </Text>
-            <Text style={[styles.timeEnd, timeConflict && styles.timeConflict]}>
-              {task.endTime || '—'}
-            </Text>
+            <Text style={styles.timeEnd}>{task.endTime || '—'}</Text>
           </>
         ) : (
           <Text style={styles.timeAllDay}>全天</Text>
