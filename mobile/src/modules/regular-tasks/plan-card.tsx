@@ -149,14 +149,6 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
         </View>
       )}
 
-      {plan.dailyTip && studyToday ? (
-        <View style={styles.tipRow}>
-          <Ionicons name="bulb-outline" size={13} color={colors.warningText} />
-          <Text style={styles.tipText} numberOfLines={2}>
-            {plan.dailyTip}
-          </Text>
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -281,18 +273,6 @@ const styles = StyleSheet.create({
   restText: {
     fontSize: 13,
     fontWeight: '500',
-    color: colors.textSecondary,
-  },
-  tipRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 5,
-    marginTop: 2,
-  },
-  tipText: {
-    flex: 1,
-    fontSize: 11,
-    lineHeight: 16,
     color: colors.textSecondary,
   },
   pressed: {
