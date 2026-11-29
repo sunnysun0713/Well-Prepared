@@ -2,22 +2,13 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AiSettingsModal } from '@/components/AiSettingsModal';
-import { dateKeyOf, dayIndex, parseDateKey } from '@/data/tasks';
+import { dateKeyOf } from '@/data/tasks';
 import { colors, radius, shadow } from '@/theme';
 import { CreatePlanModal } from './create-plan-modal';
 import { PlanActionsModal } from './plan-actions-modal';
 import { PlanCard } from './plan-card';
 import { RenamePlanModal } from './rename-plan-modal';
-import {
-  completedInGroup,
-  formatDate,
-  isDayCompleted,
-  isStudyDay,
-  planEndDate,
-  planEndDateKey,
-  streakDays,
-  weekdayText,
-} from './plan';
+import { isDayCompleted, isStudyDay } from './plan';
 import { StatsModal } from './stats-modal';
 import { useRegularPlans } from './store';
 import { StreakCard } from './streak-card';
@@ -54,13 +45,6 @@ export function RegularTasksScreen() {
   const todayKey = dateKeyOf(now);
   const studyToday = plan ? isStudyDay(plan, now) : false;
   const todayDone = plan ? isDayCompleted(plan, todayKey) : false;
-  const todayIdx = dayIndex(todayKey);
-  const startIdx = plan ? dayIndex(plan.startDateKey) : null;
-  const endIdx = plan ? dayIndex(planEndDateKey(plan)) : null;
-  const beforeStart =
-    todayIdx != null && startIdx != null ? todayIdx < startIdx : false;
-  const afterEnd = todayIdx != null && endIdx != null ? todayIdx > endIdx : false;
-  const startDate = plan ? parseDateKey(plan.startDateKey) : null;
 
   const handleCreate = (created: RegularPlan) => {
     addPlan(created);
@@ -191,66 +175,6 @@ export function RegularTasksScreen() {
                 />
 
                 <StreakCard plan={plan} today={now} onPress={() => setStatsOpen(true)} />
-
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>今日要求</Text>
-                  <Text style={styles.sectionMeta}>
-                    {formatDate(now)} · 每周 {weekdayText(plan.weekdays)}
-                  </Text>
-                </View>
-
-                <View style={styles.reqCard}>
-                  {studyToday ? (
-                    <>
-                      {plan.groups.map((group) => {
-                        const done = completedInGroup(plan, todayKey, group);
-                        const complete = done >= group.dailyAmount;
-                        return (
-                          <View key={group.id} style={styles.reqRow}>
-                            <View style={[styles.reqMark, complete && styles.reqMarkDone]}>
-                              {complete ? (
-                                <Ionicons name="checkmark" size={13} color={colors.onPrimary} />
-                              ) : null}
-                            </View>
-                            <Text style={styles.reqLabel}>{group.label}</Text>
-                            <Text style={styles.reqCount}>
-                              {done}/{group.dailyAmount} 组
-                            </Text>
-                          </View>
-                        );
-                      })}
-                      {plan.dailyTip ? (
-                        <View style={styles.reqTipRow}>
-                          <Ionicons name="bulb-outline" size={13} color={colors.warningText} />
-                          <Text style={styles.reqTip}>{plan.dailyTip}</Text>
-                        </View>
-                      ) : null}
-                    </>
-                  ) : (
-                    <View style={styles.reqRow}>
-                      <Ionicons
-                        name={afterEnd ? 'flag-outline' : beforeStart ? 'calendar-outline' : 'moon-outline'}
-                        size={16}
-                        color={colors.textSecondary}
-                      />
-                      <Text style={styles.reqRest}>
-                        {afterEnd
-                          ? `计划已于 ${
-                              planEndDate(plan) ? formatDate(planEndDate(plan) as Date) : ''
-                            } 结束`
-                          : beforeStart
-                            ? `计划将于 ${startDate ? formatDate(startDate) : plan.startDateKey} 开始`
-                            : '今天休息,明天继续充电'}
-                      </Text>
-                    </View>
-                  )}
-                  <View style={styles.planMetaRow}>
-                    <Text style={styles.planMeta}>
-                      连续学习 {streakDays(plan, now)} 天
-                      {plan.dailyMinutes != null ? ` · 每天约 ${plan.dailyMinutes} 分钟` : ''}
-                    </Text>
-                  </View>
-                </View>
               </>
             ) : null}
           </>
@@ -441,89 +365,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: colors.onPrimary,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    marginTop: 4,
-    paddingHorizontal: 2,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  sectionMeta: {
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  reqCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.xl,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    gap: 10,
-    ...shadow.card,
-  },
-  reqRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  reqMark: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: colors.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reqMarkDone: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  reqLabel: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '500',
-    color: colors.text,
-  },
-  reqCount: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.primary,
-    fontVariant: ['tabular-nums'],
-  },
-  reqTipRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 5,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    marginTop: 2,
-    paddingTop: 10,
-  },
-  reqTip: {
-    flex: 1,
-    fontSize: 11,
-    lineHeight: 16,
-    color: colors.textSecondary,
-  },
-  reqRest: {
-    flex: 1,
-    fontSize: 13,
-    color: colors.textSecondary,
-  },
-  planMetaRow: {
-    paddingTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
-  planMeta: {
-    fontSize: 11,
-    color: colors.textMuted,
   },
   pressed: {
     opacity: 0.6,

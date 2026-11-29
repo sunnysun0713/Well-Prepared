@@ -44,11 +44,6 @@ export function PlanActionsModal({ visible, plan, onClose, onDelete }: Props) {
           <Text style={styles.title} numberOfLines={1}>
             {plan.title}
           </Text>
-          {plan.summary ? (
-            <Text style={styles.subtitle} numberOfLines={2}>
-              {plan.summary}
-            </Text>
-          ) : null}
 
           <View style={styles.infoList}>
             <View style={styles.infoRow}>
@@ -153,12 +148,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.text,
     textAlign: 'center',
-  },
-  subtitle: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 4,
   },
   infoList: {
     marginTop: 12,

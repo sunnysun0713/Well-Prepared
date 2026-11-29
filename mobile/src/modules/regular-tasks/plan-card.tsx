@@ -75,12 +75,6 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
         </View>
       </View>
 
-      {plan.summary ? (
-        <Text style={styles.summary} numberOfLines={2}>
-          {plan.summary}
-        </Text>
-      ) : null}
-
       <Pressable
         onPress={onOpenStats}
         accessibilityRole="button"
@@ -200,11 +194,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  summary: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: colors.textSecondary,
   },
   progressRow: {
     flexDirection: 'row',
