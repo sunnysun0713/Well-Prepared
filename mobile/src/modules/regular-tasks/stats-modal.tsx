@@ -424,10 +424,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  /** 今天:金色描边,与打卡带叠加显示 */
+  /** 今天:白色描边,与打卡带叠加显示 */
   todayRing: {
     borderWidth: 2,
-    borderColor: colors.warning,
+    borderColor: colors.onPrimary,
   },
   dayText: {
     fontSize: 14,
