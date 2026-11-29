@@ -23,22 +23,8 @@ interface Props {
   onClose: () => void;
 }
 
-/** 周日 → 周六的蓝色渐变端点:从深到浅 */
-const WEEK_BLUE_STOPS = [
-  '#1E3A8A',
-  '#1D4ED8',
-  '#2563EB',
-  '#3B82F6',
-  '#60A5FA',
-  '#8FC1FB',
-  '#BFDCFE',
-  '#E6F2FF',
-];
-
-/** 深蓝底用白字,浅蓝底用深色字 */
-function dayTextColor(weekPos: number): string {
-  return weekPos <= 2 ? '#FFFFFF' : '#12306E';
-}
+/** 日历电池轮廓的黑色边框 */
+const BATTERY_BORDER = '#111827';
 
 interface DayInfo {
   day: number;
@@ -50,8 +36,6 @@ interface DayInfo {
   inPlan: boolean;
   /** 被保护卡抵消的缺勤日 */
   protectedDay: boolean;
-  /** 周日=0 … 周六=6,用于周日到周六的蓝色渐变 */
-  weekPos: number;
 }
 
 /** 学习统计:顶部连续天数 + 月历打卡带 + 今日充电进度 */
@@ -101,7 +85,6 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
       completed: isDayCompleted(plan, key),
       inPlan,
       protectedDay: plan.protectedDays.includes(key),
-      weekPos: date.getDay(),
     };
   };
 
@@ -218,65 +201,54 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
                   const leftConnected = Boolean(barDay && connects(prev));
                   const rightConnected = Boolean(barDay && connects(next));
                   const outside = !info.inPlan;
-                  const gradient: [string, string] = [
-                    WEEK_BLUE_STOPS[info.weekPos],
-                    WEEK_BLUE_STOPS[info.weekPos + 1],
-                  ];
-                  const textColor = dayTextColor(info.weekPos);
+                  const partial = info.studied && !info.completed;
                   return (
                     <View key={info.key} style={styles.cell}>
                       {barDay ? (
-                        <LinearGradient
-                          colors={gradient}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 0 }}
+                        <View
                           style={[
                             styles.dayBar,
+                            partial ? styles.dayBarPartial : styles.dayBarDone,
                             leftConnected && styles.barMergeLeft,
                             rightConnected && styles.barMergeRight,
-                            info.studied && !info.completed && styles.dayBarPartial,
                           ]}
                         />
                       ) : null}
 
-                      {/* 断电(被保护)的一天:电池形状,内部填充当日颜色,与色块相连 */}
+                      {/* 断电(被保护)的一天:镂空电池轮廓压在同色打卡带上 */}
                       {protectedDay ? (
                         <View style={styles.batteryWrap}>
                           <View style={styles.batteryCap} />
-                          <LinearGradient
-                            colors={gradient}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 0 }}
-                            style={styles.batteryBody}
-                          >
-                            <Text
-                              style={[styles.dayText, styles.dayTextStrong, { color: textColor }]}
-                            >
-                              {info.day}
-                            </Text>
-                          </LinearGradient>
-                        </View>
-                      ) : info.isToday ? (
-                        info.studied ? (
-                          <LinearGradient
-                            colors={gradient}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={styles.todayBall}
-                          >
-                            <Text
-                              style={[styles.dayText, styles.dayTextStrong, { color: textColor }]}
-                            >
-                              {info.day}
-                            </Text>
-                          </LinearGradient>
-                        ) : (
-                          <View style={[styles.todayBall, styles.todayBallEmpty]}>
-                            <Text style={[styles.dayText, styles.dayTextStrong]}>
+                          <View style={styles.batteryBody}>
+                            <Text style={[styles.dayText, styles.dayTextDone]}>
                               {info.day}
                             </Text>
                           </View>
-                        )
+                        </View>
+                      ) : info.isToday ? (
+                        <View
+                          style={[
+                            styles.todayBall,
+                            info.studied
+                              ? info.completed
+                                ? styles.todayBallDone
+                                : styles.todayBallPartial
+                              : styles.todayBallEmpty,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.dayText,
+                              styles.dayTextStrong,
+                              info.studied &&
+                                (info.completed
+                                  ? styles.dayTextDone
+                                  : styles.dayTextPartial),
+                            ]}
+                          >
+                            {info.day}
+                          </Text>
+                        </View>
                       ) : (
                         <View style={styles.dayInner}>
                           <Text
@@ -284,7 +256,10 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
                               styles.dayText,
                               outside && styles.dayTextOutside,
                               info.studied && styles.dayTextStrong,
-                              info.studied && { color: textColor },
+                              info.studied &&
+                                (info.completed
+                                  ? styles.dayTextDone
+                                  : styles.dayTextPartial),
                             ]}
                           >
                             {info.day}
@@ -479,7 +454,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  /** 已学习日期的蓝色渐变底:相邻两天相连时首尾圆角合并 */
+  /** 已学习日期的统一色块:相邻两天相连时首尾圆角合并 */
   dayBar: {
     position: 'absolute',
     top: 5,
@@ -488,9 +463,12 @@ const styles = StyleSheet.create({
     right: 0,
     borderRadius: 16,
   },
-  /** 部分完成:降低透明度,与完整完成区分 */
+  dayBarDone: {
+    backgroundColor: colors.primary,
+  },
+  /** 部分完成用浅一档的底色 */
   dayBarPartial: {
-    opacity: 0.55,
+    backgroundColor: colors.primaryBorder,
   },
   barMergeLeft: {
     borderTopLeftRadius: 0,
@@ -515,6 +493,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  todayBallDone: {
+    backgroundColor: colors.primary,
+  },
+  todayBallPartial: {
+    backgroundColor: colors.primaryBorder,
+  },
   todayBallEmpty: {
     backgroundColor: colors.surface,
     borderWidth: 1.5,
@@ -532,25 +516,36 @@ const styles = StyleSheet.create({
   dayTextStrong: {
     fontWeight: '700',
   },
-  /** 断电日:电池轮廓,黑色边框 */
+  dayTextDone: {
+    color: colors.onPrimary,
+    fontWeight: '700',
+  },
+  dayTextPartial: {
+    color: colors.primary,
+    fontWeight: '700',
+  },
+  /** 断电日:镂空电池轮廓,黑色边框,内部透出打卡带颜色 */
   batteryWrap: {
     alignItems: 'center',
     justifyContent: 'center',
+    transform: [{ translateY: -2 }],
   },
   batteryCap: {
-    width: 9,
+    width: 10,
     height: 4,
-    backgroundColor: '#111827',
-    borderTopLeftRadius: 2,
-    borderTopRightRadius: 2,
+    borderWidth: 2,
+    borderBottomWidth: 0,
+    borderColor: BATTERY_BORDER,
+    borderTopLeftRadius: 3,
+    borderTopRightRadius: 3,
     marginBottom: -1,
   },
   batteryBody: {
-    width: 30,
-    height: 28,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: '#111827',
+    width: 34,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: BATTERY_BORDER,
     alignItems: 'center',
     justifyContent: 'center',
   },
