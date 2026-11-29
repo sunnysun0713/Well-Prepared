@@ -198,6 +198,7 @@ function buildDecemberDemoPlan(): RegularPlan {
 type Action =
   | { type: 'REPLACE'; state: StoredState }
   | { type: 'ADD'; plan: RegularPlan }
+  | { type: 'UPDATE'; plan: RegularPlan }
   | { type: 'DELETE'; id: string }
   | { type: 'ACTIVE'; id: string }
   | { type: 'RENAME'; id: string; title: string }
@@ -218,6 +219,13 @@ function reducer(state: StoredState, action: Action): StoredState {
       return action.state;
     case 'ADD':
       return { plans: [...state.plans, action.plan], activePlanId: action.plan.id };
+    case 'UPDATE':
+      return {
+        ...state,
+        plans: state.plans.map((plan) =>
+          plan.id === action.plan.id ? action.plan : plan,
+        ),
+      };
     case 'DELETE':
       return withActive(
         state,
@@ -294,6 +302,8 @@ interface RegularPlansValue {
   incrementGroup: (planId: string, dateKey: string, groupId: string) => void;
   /** 一键打卡:完成当天全部要求 */
   completeDay: (planId: string, dateKey: string) => void;
+  /** 重新设置计划:整体替换同 id 计划(打卡记录由调用方保留) */
+  updatePlan: (plan: RegularPlan) => void;
 }
 
 const RegularPlansContext = createContext<RegularPlansValue | null>(null);
@@ -374,6 +384,10 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'COMPLETE_DAY', planId, dateKey });
   }, []);
 
+  const updatePlan = useCallback((plan: RegularPlan) => {
+    dispatch({ type: 'UPDATE', plan });
+  }, []);
+
   const value = useMemo(
     () => ({
       plans: state.plans,
@@ -384,6 +398,7 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
       renamePlan,
       incrementGroup,
       completeDay,
+      updatePlan,
     }),
     [
       state.plans,
@@ -394,6 +409,7 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
       renamePlan,
       incrementGroup,
       completeDay,
+      updatePlan,
     ],
   );
 
