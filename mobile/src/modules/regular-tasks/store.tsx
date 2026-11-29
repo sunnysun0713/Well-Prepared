@@ -116,6 +116,7 @@ type Action =
   | { type: 'ADD'; plan: RegularPlan }
   | { type: 'DELETE'; id: string }
   | { type: 'ACTIVE'; id: string }
+  | { type: 'RENAME'; id: string; title: string }
   | { type: 'INCREMENT'; planId: string; dateKey: string; groupId: string }
   | { type: 'COMPLETE_DAY'; planId: string; dateKey: string };
 
@@ -141,6 +142,13 @@ function reducer(state: StoredState, action: Action): StoredState {
       return state.plans.some((plan) => plan.id === action.id)
         ? { ...state, activePlanId: action.id }
         : state;
+    case 'RENAME':
+      return {
+        ...state,
+        plans: state.plans.map((plan) =>
+          plan.id === action.id ? { ...plan, title: action.title } : plan,
+        ),
+      };
     case 'INCREMENT':
       return {
         ...state,
@@ -184,6 +192,8 @@ interface RegularPlansValue {
   setActivePlanId: (id: string) => void;
   addPlan: (plan: RegularPlan) => void;
   deletePlan: (id: string) => void;
+  /** 重命名计划 */
+  renamePlan: (id: string, title: string) => void;
   /** 完成某组的一次(组)任务 */
   incrementGroup: (planId: string, dateKey: string, groupId: string) => void;
   /** 一键打卡:完成当天全部要求 */
@@ -238,6 +248,10 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'DELETE', id });
   }, []);
 
+  const renamePlan = useCallback((id: string, title: string) => {
+    dispatch({ type: 'RENAME', id, title });
+  }, []);
+
   const incrementGroup = useCallback(
     (planId: string, dateKey: string, groupId: string) => {
       dispatch({ type: 'INCREMENT', planId, dateKey, groupId });
@@ -256,6 +270,7 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
       setActivePlanId,
       addPlan,
       deletePlan,
+      renamePlan,
       incrementGroup,
       completeDay,
     }),
@@ -265,6 +280,7 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
       setActivePlanId,
       addPlan,
       deletePlan,
+      renamePlan,
       incrementGroup,
       completeDay,
     ],

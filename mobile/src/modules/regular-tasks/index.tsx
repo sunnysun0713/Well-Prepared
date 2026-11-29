@@ -7,6 +7,7 @@ import { colors, radius, shadow } from '@/theme';
 import { CreatePlanModal } from './create-plan-modal';
 import { PlanActionsModal } from './plan-actions-modal';
 import { PlanCard } from './plan-card';
+import { RenamePlanModal } from './rename-plan-modal';
 import {
   completedInGroup,
   formatDate,
@@ -32,6 +33,7 @@ export function RegularTasksScreen() {
     setActivePlanId,
     addPlan,
     deletePlan,
+    renamePlan,
     incrementGroup,
     completeDay,
   } = useRegularPlans();
@@ -40,6 +42,7 @@ export function RegularTasksScreen() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
 
   // 每分钟刷新一次:跨零点后今日任务与打卡状态自动切换
   useEffect(() => {
@@ -143,10 +146,18 @@ export function RegularTasksScreen() {
                 return (
                   <Pressable
                     key={item.id}
-                    onPress={() => setActivePlanId(item.id)}
+                    onPress={() => {
+                      // 点击未选中的标签切换计划;再次点击当前标签进入重命名
+                      if (active) setRenameOpen(true);
+                      else setActivePlanId(item.id);
+                    }}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: active }}
-                    accessibilityLabel={`计划 ${index + 1}:${item.title}`}
+                    accessibilityLabel={
+                      active
+                        ? `计划 ${index + 1}:${item.title},再次点击重命名`
+                        : `切换到计划 ${index + 1}:${item.title}`
+                    }
                     style={({ pressed }) => [
                       styles.tab,
                       active && styles.tabActive,
@@ -256,6 +267,14 @@ export function RegularTasksScreen() {
         plan={plan}
         onClose={() => setActionsOpen(false)}
         onDelete={deletePlan}
+      />
+      <RenamePlanModal
+        visible={renameOpen}
+        plan={plan}
+        onClose={() => setRenameOpen(false)}
+        onSave={(title) => {
+          if (plan) renamePlan(plan.id, title);
+        }}
       />
       <StatsModal
         visible={statsOpen}
