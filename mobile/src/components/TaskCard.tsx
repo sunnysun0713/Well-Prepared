@@ -63,8 +63,12 @@ export function TaskCard({ task, past, timeConflict, onJumpToDate }: Props) {
       >
         {hasTime ? (
           <>
-            <Text style={styles.time}>{task.startTime || '—'}</Text>
-            <Text style={styles.timeEnd}>{task.endTime || '—'}</Text>
+            <Text style={[styles.time, timeConflict && styles.timeConflict]}>
+              {task.startTime || '—'}
+            </Text>
+            <Text style={[styles.timeEnd, timeConflict && styles.timeConflict]}>
+              {task.endTime || '—'}
+            </Text>
           </>
         ) : (
           <Text style={styles.timeAllDay}>全天</Text>
@@ -205,6 +209,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textMuted,
     fontVariant: ['tabular-nums'],
+  },
+  /** 时间重复的任务:时间列同样标红,与红色边框呼应 */
+  timeConflict: {
+    color: colors.danger,
   },
   /** 无具体时间任务的日期列占位:点按可进入设置补时间 */
   timeAllDay: {
