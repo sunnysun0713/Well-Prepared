@@ -21,14 +21,6 @@ export function demoToday(): Date | null {
   return new Date(2026, 11, 10, 10, 0, 0);
 }
 
-/**
- * 测试预览:?demo=today 时在统计页展示「今天」的全部显示状态。
- * 正常使用不会出现这个模块。
- */
-export function demoShowTodayStates(): boolean {
-  return demoParam() === 'today';
-}
-
 /** 规律任务使用的当前时间:测试模式返回固定演示日期,正常使用真实时间 */
 export function currentDate(): Date {
   return demoToday() ?? new Date();

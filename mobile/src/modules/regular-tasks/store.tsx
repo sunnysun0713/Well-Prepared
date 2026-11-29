@@ -119,12 +119,12 @@ function parseStored(raw: string): StoredState | null {
   }
 }
 
-/** 预览模式:Web 端 ?demo=streak10 / ?demo=dec10 / ?demo=today 注入不同的示例计划 */
-type DemoMode = 'streak10' | 'dec10' | 'today';
+/** 预览模式:Web 端 ?demo=streak10 / ?demo=dec10 注入不同的示例计划 */
+type DemoMode = 'streak10' | 'dec10';
 
 function demoMode(): DemoMode | null {
   const value = demoParam();
-  return value === 'streak10' || value === 'dec10' || value === 'today' ? value : null;
+  return value === 'streak10' || value === 'dec10' ? value : null;
 }
 
 /** 构造连续 10 天(含今天)有学习记录的示例计划,用于查看学习统计效果 */
