@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTasks } from '@/data/tasks-context';
-import { duplicateTimeTaskIds, parseDateKey } from '@/data/tasks';
+import { parseDateKey } from '@/data/tasks';
 import { useModuleNav } from '@/modules/navigation';
 import { colors, radius } from '@/theme';
 import { DayTasksPanel } from './day-tasks-panel';
@@ -48,17 +48,16 @@ export function CalendarScreen() {
     [firstYear],
   );
 
-  // 当前视图月份中有任务的日号(网格圆点)与存在时间重复的日号(深红圆点)
-  const { taskDays, conflictDays } = useMemo(() => {
-    const taskDays = new Set<number>();
-    const conflictDays = new Set<number>();
+  // 当前视图月份中有任务的日号,用于网格圆点标记
+  const taskDays = useMemo(() => {
+    const set = new Set<number>();
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
     for (let day = 1; day <= daysInMonth; day += 1) {
-      const dayTasks = getTasks(new Date(viewYear, viewMonth, day));
-      if (dayTasks.length > 0) taskDays.add(day);
-      if (duplicateTimeTaskIds(dayTasks).size > 0) conflictDays.add(day);
+      if (getTasks(new Date(viewYear, viewMonth, day)).length > 0) {
+        set.add(day);
+      }
     }
-    return { taskDays, conflictDays };
+    return set;
   }, [getTasks, viewYear, viewMonth]);
 
   const goPrevMonth = () => {
@@ -187,7 +186,6 @@ export function CalendarScreen() {
           today={today}
           selected={selected}
           taskDays={taskDays}
-          conflictDays={conflictDays}
           onSelectDay={handleSelectDay}
         />
 

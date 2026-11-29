@@ -11,7 +11,7 @@ interface Props {
   task: Task;
   /** 时间已过,整卡弱化显示 */
   past: boolean;
-  /** 与同日其它任务时间重复:边框标红提示 */
+  /** 与同日其它任务时间重复:起始时间标红提示 */
   timeConflict?: boolean;
   /** 跳转到指定日期(派生任务的开始↔结束快捷入口) */
   onJumpToDate?: (date: Date) => void;
@@ -40,14 +40,7 @@ export function TaskCard({ task, past, timeConflict, onJumpToDate }: Props) {
       : null;
 
   return (
-    <View
-      style={[
-        styles.card,
-        task.favorite && styles.cardFavorite,
-        timeConflict && styles.cardConflict,
-        past && styles.past,
-      ]}
-    >
+    <View style={[styles.card, task.favorite && styles.cardFavorite, past && styles.past]}>
       <Pressable
         onPress={() => (derived ? setAddOpen(true) : setTimeOpen(true))}
         hitSlop={6}
@@ -181,11 +174,6 @@ const styles = StyleSheet.create({
     borderColor: colors.warningBorder,
     backgroundColor: '#FFFDF7',
   },
-  /** 与同日其它任务时间重复:红色边框;放在收藏样式之后以覆盖其边框色 */
-  cardConflict: {
-    borderWidth: 1,
-    borderColor: colors.danger,
-  },
   past: {
     opacity: 0.5,
   },
@@ -208,7 +196,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontVariant: ['tabular-nums'],
   },
-  /** 时间重复的任务:时间列同样标红,与红色边框呼应 */
+  /** 时间重复的任务:起始时间标红提示 */
   timeConflict: {
     color: colors.danger,
   },

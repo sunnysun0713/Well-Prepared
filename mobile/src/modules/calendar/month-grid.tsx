@@ -12,8 +12,6 @@ interface Props {
   selected: Date | null;
   /** 有任务的日号集合,格内显示小圆点 */
   taskDays: Set<number>;
-  /** 存在时间重复任务的日号集合,圆点显示为深红色 */
-  conflictDays: Set<number>;
   /** 点击某一天(传当月日号) */
   onSelectDay: (day: number) => void;
 }
@@ -25,7 +23,6 @@ export function MonthGrid({
   today,
   selected,
   taskDays,
-  conflictDays,
   onSelectDay,
 }: Props) {
   // 周一起始:计算当月 1 日前需要补的空格数
@@ -70,9 +67,7 @@ export function MonthGrid({
                 onPress={() => onSelectDay(day)}
                 hitSlop={4}
                 accessibilityRole="button"
-                accessibilityLabel={`${month + 1}月${day}日${taskDays.has(day) ? ',有任务' : ''}${
-                  conflictDays.has(day) ? ',任务时间重复' : ''
-                }`}
+                accessibilityLabel={`${month + 1}月${day}日${taskDays.has(day) ? ',有任务' : ''}`}
                 accessibilityState={{ selected: todayCell || selectedCell }}
               >
                 {({ pressed }) => (
@@ -95,13 +90,7 @@ export function MonthGrid({
                       {day}
                     </Text>
                     {taskDays.has(day) && (
-                      <View
-                        style={[
-                          styles.taskDot,
-                          todayCell && styles.taskDotOnToday,
-                          conflictDays.has(day) && styles.taskDotConflict,
-                        ]}
-                      />
+                      <View style={[styles.taskDot, todayCell && styles.taskDotOnToday]} />
                     )}
                   </View>
                 )}
@@ -182,16 +171,6 @@ const styles = StyleSheet.create({
   },
   taskDotOnToday: {
     backgroundColor: colors.onPrimary,
-  },
-  /** 当天有任务时间重复:圆点改为深红色,加白边保证今天实心格上也清晰 */
-  taskDotConflict: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    bottom: 4,
-    backgroundColor: colors.dangerDeep,
-    borderWidth: 1,
-    borderColor: colors.surface,
   },
   selectedText: {
     color: colors.primary,

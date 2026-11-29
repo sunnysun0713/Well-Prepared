@@ -29,8 +29,6 @@ export const colors = {
   warningText: '#B45309',
 
   danger: '#DC2626',
-  /** 深红:日历中时间冲突日期的标记点 */
-  dangerDeep: '#B91C1C',
   dangerSoft: '#FEF2F2',
   success: '#059669',
   successSoft: '#ECFDF5',
