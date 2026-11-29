@@ -11,7 +11,7 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { extractTasksFromImage } from '@/ai/extract';
 import { commitImport, draftsOf } from '@/ai/import';
@@ -354,7 +354,7 @@ export function TaskImportScreen() {
           accessibilityRole="button"
           accessibilityLabel="附加要求"
         >
-          <Ionicons
+          <MaterialCommunityIcons
             name="pencil"
             size={19}
             color={extraRequirements.trim() ? colors.onPrimary : colors.textSecondary}
