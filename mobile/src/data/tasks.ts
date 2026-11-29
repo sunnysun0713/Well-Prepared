@@ -70,6 +70,26 @@ export function dayIndex(key: string): number | null {
   );
 }
 
+/**
+ * 找出同一天内时间重复的任务 id。
+ * 以起始时刻为准:两条及以上任务的起始时刻相同即视为时间重复;无具体时刻的任务不参与。
+ */
+export function duplicateTimeTaskIds(tasks: Task[]): Set<string> {
+  const groups = new Map<string, string[]>();
+  for (const task of tasks) {
+    if (!task.startTime) continue;
+    const ids = groups.get(task.startTime);
+    if (ids) ids.push(task.id);
+    else groups.set(task.startTime, [task.id]);
+  }
+  const duplicates = new Set<string>();
+  for (const ids of groups.values()) {
+    if (ids.length < 2) continue;
+    for (const id of ids) duplicates.add(id);
+  }
+  return duplicates;
+}
+
 /** 是否跨多天任务 */
 export function isSpanTask(task: Task): boolean {
   return task.kind === 'span' && Boolean(task.startDateKey && task.endDateKey);

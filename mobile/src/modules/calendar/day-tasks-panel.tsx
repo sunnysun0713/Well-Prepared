@@ -5,7 +5,7 @@ import { AddTaskModal } from '@/components/AddTaskModal';
 import { ChipButton } from '@/components/ChipButton';
 import { SpanRemainingPanel } from '@/components/SpanRemainingPanel';
 import { TaskCard } from '@/components/TaskCard';
-import type { Task } from '@/data/tasks';
+import { duplicateTimeTaskIds, type Task } from '@/data/tasks';
 import { useTasks } from '@/data/tasks-context';
 import { colors, radius } from '@/theme';
 
@@ -25,6 +25,8 @@ export function DayTasksPanel({ date, onJumpToDate }: Props) {
   const [editingSpan, setEditingSpan] = useState<Task | null>(null);
   const tasks = getTasks(date);
   const spanTasks = getSpanTasks();
+  // 时间重复的任务 id:卡片红框提示
+  const conflictIds = duplicateTimeTaskIds(tasks);
 
   const now = new Date();
   const isToday =
@@ -78,6 +80,7 @@ export function DayTasksPanel({ date, onJumpToDate }: Props) {
               key={t.id}
               task={t}
               past={isToday && t.endTime !== '' && t.endTime < nowHM}
+              timeConflict={conflictIds.has(t.id)}
               onJumpToDate={onJumpToDate}
             />
           ))}

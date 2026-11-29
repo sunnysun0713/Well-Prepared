@@ -13,7 +13,7 @@ import { DEFAULT_REMINDER_SOUND } from '@/data/reminder-sounds';
 import { DEFAULT_PRESET_ID, LEGACY_OUTPUT_RULES_VERSIONS, OUTPUT_RULES, PRESETS, type ExtractionPreset } from './presets';
 import { PROVIDERS } from './providers';
 
-/** AI 设置:视觉服务 + API key + 导入模式 + 模板 + 导入时自动提醒;数据结构变化时改版本号 */
+/** AI 设置:视觉服务 + API key + 导入模式 + 模板(含各模板独立提醒规划);数据结构变化时改版本号 */
 export interface AiSettings {
   providerId: string;
   /** 各视觉服务分别保存的 API Key(服务商 id → key) */
@@ -22,18 +22,10 @@ export interface AiSettings {
   customModel: string;
   /** true = 提取后直接写入任务;false = 弹确认列表由用户勾选 */
   autoImport: boolean;
-  /** 提取模板列表(内置模板与自定义模板都在这里,可增删) */
+  /** 提取模板列表(内置模板与自定义模板都在这里,可增删,每个模板可独立配置规划提醒) */
   templates: ExtractionPreset[];
   /** 当前使用的模板 id;模板被删空时为空串 */
   presetId: string;
-  /** 导入任务时自动设置的闹钟提前分钟数;null 表示不自动设置 */
-  importReminderMinutes: number | null;
-  /** 导入任务时自动闹钟使用的铃声 id */
-  importReminderSound: string;
-  /** 导入任务时自动设置的短信提醒提前分钟数;null 表示不自动设置 */
-  importSmsRemindMinutes: number | null;
-  /** 导入任务时短信提醒使用的铃声 id */
-  importSmsRemindSound: string;
 }
 
 const STORAGE_KEY = 'ai-settings-v1';
@@ -51,10 +43,6 @@ const DEFAULT_SETTINGS: AiSettings = {
   autoImport: false,
   templates: defaultTemplates(),
   presetId: DEFAULT_PRESET_ID,
-  importReminderMinutes: null,
-  importReminderSound: DEFAULT_REMINDER_SOUND,
-  importSmsRemindMinutes: null,
-  importSmsRemindSound: DEFAULT_REMINDER_SOUND,
 };
 
 /** 旧版本的预设改名表,用于迁移到模板列表 */
@@ -65,6 +53,10 @@ function parsePresetNames(value: unknown): Record<string, string> {
     if (typeof name === 'string' && name.trim()) names[id] = name;
   }
   return names;
+}
+
+function parseRemindMinutes(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
 /** 校验存档中的模板数组;全部无效时返回 null,使用默认模板 */
@@ -87,6 +79,11 @@ function parseTemplates(value: unknown): ExtractionPreset[] | null {
       name: raw.name,
       icon: typeof raw.icon === 'string' && raw.icon ? raw.icon : '📄',
       prompt: raw.prompt,
+      remindMinutes: parseRemindMinutes(raw.remindMinutes),
+      remindSound: typeof raw.remindSound === 'string' ? raw.remindSound : DEFAULT_REMINDER_SOUND,
+      smsRemindMinutes: parseRemindMinutes(raw.smsRemindMinutes),
+      smsRemindSound:
+        typeof raw.smsRemindSound === 'string' ? raw.smsRemindSound : DEFAULT_REMINDER_SOUND,
     });
   }
   return templates.length > 0 ? templates : null;
@@ -145,14 +142,53 @@ export function AiSettingsProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (raw) {
         try {
-          const parsed = JSON.parse(raw) as Partial<AiSettings> & { presetNames?: unknown };
+          const parsed = JSON.parse(raw) as Partial<AiSettings> & {
+            presetNames?: unknown;
+            importReminderMinutes?: unknown;
+            importReminderSound?: unknown;
+            importSmsRemindMinutes?: unknown;
+            importSmsRemindSound?: unknown;
+          };
           const legacyNames = parsePresetNames(parsed.presetNames);
+          // 旧版存档里全局的「规划」提醒:若模板本身尚未存提醒字段,迁移到各个模板上避免升级丢失设置
+          const legacyRemind = parseRemindMinutes(parsed.importReminderMinutes);
+          const legacyRemindSound =
+            typeof parsed.importReminderSound === 'string'
+              ? parsed.importReminderSound
+              : DEFAULT_REMINDER_SOUND;
+          const legacySmsRemind = parseRemindMinutes(parsed.importSmsRemindMinutes);
+          const legacySmsRemindSound =
+            typeof parsed.importSmsRemindSound === 'string'
+              ? parsed.importSmsRemindSound
+              : DEFAULT_REMINDER_SOUND;
+          const hasLegacyPlan = legacyRemind != null || legacySmsRemind != null;
+
+          const rawTemplates = Array.isArray(parsed.templates) ? parsed.templates : null;
+          const templatesHavePlanField =
+            rawTemplates?.some(
+              (item) =>
+                typeof item === 'object' &&
+                item !== null &&
+                ('remindMinutes' in item || 'smsRemindMinutes' in item),
+            ) ?? false;
+
           const templates = (
             parseTemplates(parsed.templates) ??
             defaultTemplates().map(
               (preset) => ({ ...preset, name: legacyNames[preset.id] ?? preset.name }),
             )
-          ).map((template) => ({ ...template, prompt: migrateTemplatePrompt(template.prompt) }));
+          ).map((template) => ({
+            ...template,
+            prompt: migrateTemplatePrompt(template.prompt),
+            ...(hasLegacyPlan && !templatesHavePlanField
+              ? {
+                  remindMinutes: legacyRemind,
+                  remindSound: legacyRemindSound,
+                  smsRemindMinutes: legacySmsRemind,
+                  smsRemindSound: legacySmsRemindSound,
+                }
+              : null),
+          }));
           const presetId =
             typeof parsed.presetId === 'string' &&
             templates.some((template) => template.id === parsed.presetId)
@@ -182,26 +218,6 @@ export function AiSettingsProvider({ children }: { children: ReactNode }) {
                 typeof parsed.autoImport === 'boolean' ? parsed.autoImport : DEFAULT_SETTINGS.autoImport,
               templates,
               presetId,
-              importReminderMinutes:
-                typeof parsed.importReminderMinutes === 'number' &&
-                Number.isInteger(parsed.importReminderMinutes) &&
-                parsed.importReminderMinutes >= 0
-                  ? parsed.importReminderMinutes
-                  : null,
-              importReminderSound:
-                typeof parsed.importReminderSound === 'string'
-                  ? parsed.importReminderSound
-                  : DEFAULT_SETTINGS.importReminderSound,
-              importSmsRemindMinutes:
-                typeof parsed.importSmsRemindMinutes === 'number' &&
-                Number.isInteger(parsed.importSmsRemindMinutes) &&
-                parsed.importSmsRemindMinutes >= 0
-                  ? parsed.importSmsRemindMinutes
-                  : null,
-              importSmsRemindSound:
-                typeof parsed.importSmsRemindSound === 'string'
-                  ? parsed.importSmsRemindSound
-                  : DEFAULT_SETTINGS.importSmsRemindSound,
             },
           });
         } catch {

@@ -11,7 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTasks } from '@/data/tasks-context';
-import { parseDateKey, type Task } from '@/data/tasks';
+import { duplicateTimeTaskIds, parseDateKey, type Task } from '@/data/tasks';
 import { useModuleNav } from '@/modules/navigation';
 import { AddTaskModal } from '@/components/AddTaskModal';
 import { ChipButton } from '@/components/ChipButton';
@@ -126,6 +126,8 @@ export function DailyTasksScreen() {
   const dateKey = selectedDate.toDateString();
   const tasks = useMemo(() => getTasks(new Date(dateKey)), [dateKey, getTasks]);
   const spanTasks = useMemo(() => getSpanTasks(), [getSpanTasks]);
+  // 时间重复的任务 id:卡片红框提示
+  const conflictIds = useMemo(() => duplicateTimeTaskIds(tasks), [tasks]);
 
   // 今天收藏(紧急)任务数:始终按真实今天统计,与当前浏览日期无关
   const todayFavoriteCount = useMemo(
@@ -222,6 +224,7 @@ export function DailyTasksScreen() {
                 key={t.id}
                 task={t}
                 past={isTodaySelected && t.endTime !== '' && t.endTime < nowHM}
+                timeConflict={conflictIds.has(t.id)}
                 onJumpToDate={jumpToDate}
               />
             ))}

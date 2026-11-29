@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
   type ScrollViewInstance,
@@ -20,15 +19,14 @@ import { getProvider } from '@/ai/providers';
 import { useAiSettings } from '@/ai/settings';
 import type { ExtractedTask } from '@/ai/types';
 import { ChipButton } from '@/components/ChipButton';
+import { DEFAULT_REMINDER_SOUND } from '@/data/reminder-sounds';
 import { useTasks } from '@/data/tasks-context';
-import { syncEnabled } from '@/data/sync';
 import { useModuleNav } from '@/modules/navigation';
 import { colors, radius, shadow } from '@/theme';
 import { AiSettingsModal } from './ai-settings-modal';
+import { ExtraRequirementsModal } from './extra-requirements-modal';
 import { ImportConfirmModal } from './import-confirm-modal';
-import { ImportReminderModal } from './import-reminder-modal';
 import { PresetModal } from './preset-modal';
-import { SyncSettingsModal } from './sync-settings-modal';
 import { linkAbort } from './request-timeout';
 import { startImportBackgroundService, stopImportBackgroundService } from './background';
 import { useImportSession } from './session';
@@ -82,6 +80,8 @@ export function TaskImportScreen() {
     setExtracting,
     result,
     setResult,
+    resultPlan,
+    setResultPlan,
     resultOpen,
     setResultOpen,
     abortRef,
@@ -95,15 +95,11 @@ export function TaskImportScreen() {
   const [doneCount, setDoneCount] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [presetOpen, setPresetOpen] = useState(false);
-  const [reminderOpen, setReminderOpen] = useState(false);
-  const [syncOpen, setSyncOpen] = useState(false);
-  // 附加要求面板:默认收起,点「附加要求」开关;内容一次性,识别结束即清空
+  // 附加要求窗口:针对本批图片的补充提示;内容一次性,识别结束即清空
   const [extraOpen, setExtraOpen] = useState(false);
   const preset =
     settings.templates.find((template) => template.id === settings.presetId) ??
     settings.templates[0];
-  const planOn =
-    settings.importReminderMinutes != null || settings.importSmsRemindMinutes != null;
 
   /** 提示条透明度:出现 5s 后淡出并清空提示(useState 惰性创建,实例跨渲染稳定) */
   const [noticesOpacity] = useState(() => new Animated.Value(1));
@@ -291,13 +287,19 @@ export function TaskImportScreen() {
         setError(`${failures.length} 张图片识别失败(${failures[0]}),已处理其余 ${succeeded} 张`);
       }
       const tasks = dedupeTasks(results.flatMap((list) => list ?? []));
-      // 自动导入模式:直接归一化写入,不弹确认列表
+      const activePlan = {
+        remindMinutes: preset.remindMinutes ?? null,
+        remindSound: preset.remindSound || DEFAULT_REMINDER_SOUND,
+        smsRemindMinutes: preset.smsRemindMinutes ?? null,
+        smsRemindSound: preset.smsRemindSound || DEFAULT_REMINDER_SOUND,
+      };
+      // 自动导入模式:直接归一化写入,自动套用当前模板配置的规划提醒
       if (settings.autoImport) {
         const committed = commitImport(draftsOf(tasks, today), addTask, {
-          remindAdvanceMinutes: settings.importReminderMinutes,
-          remindSound: settings.importReminderSound,
-          smsRemindAdvanceMinutes: settings.importSmsRemindMinutes,
-          smsRemindSound: settings.importSmsRemindSound,
+          remindAdvanceMinutes: activePlan.remindMinutes,
+          remindSound: activePlan.remindSound,
+          smsRemindAdvanceMinutes: activePlan.smsRemindMinutes,
+          smsRemindSound: activePlan.smsRemindSound,
         });
         if (committed.count > 0) {
           setLastImport({ count: committed.count, dateKey: committed.firstDateKey });
@@ -314,6 +316,7 @@ export function TaskImportScreen() {
         return;
       }
       setResult(tasks);
+      setResultPlan(activePlan);
       setResultOpen(true);
     } catch (e) {
       if (controller.signal.aborted) {
@@ -324,8 +327,8 @@ export function TaskImportScreen() {
     } finally {
       await stopImportBackgroundService();
       setExtracting(false);
-      // 附加要求一次性:识别结束即清空,不留到下一批
-      setExtraRequirements('');
+      // 附加要求一次性:正常识别结束即清空;用户主动取消则保留,方便调整后重试
+      if (!controller.signal.aborted) setExtraRequirements('');
       if (abortRef.current === controller) abortRef.current = null;
     }
   };
@@ -334,52 +337,41 @@ export function TaskImportScreen() {
 
   return (
     <View style={styles.root}>
-      {/* 标题区:标题 + 副标题,右上角 AI 设置 */}
+      {/* 标题区:标题 + 副标题,右上角附加要求与设置(内含 AI 设置 / 云同步) */}
       <View style={styles.header}>
         <View style={styles.headerText}>
           <Text style={styles.title}>任务载入</Text>
           <Text style={styles.subtitle}>拍一张照片,自动变成当天计划</Text>
         </View>
         <Pressable
-          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-          onPress={() => setSyncOpen(true)}
+          style={({ pressed }) => [
+            styles.iconButton,
+            extraRequirements.trim() ? styles.iconButtonActive : null,
+            pressed && styles.pressed,
+          ]}
+          onPress={() => setExtraOpen(true)}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="云同步设置"
-        >
-          <Ionicons
-            name={syncEnabled() ? 'cloud-done-outline' : 'cloud-offline-outline'}
-            size={19}
-            color={syncEnabled() ? colors.success : colors.textSecondary}
-          />
-        </Pressable>
-        <Pressable
-          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-          onPress={() => setExtraOpen((open) => !open)}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={extraOpen ? '收起附加要求' : '附加要求'}
-          accessibilityState={{ expanded: extraOpen }}
+          accessibilityLabel="附加要求"
         >
           <Ionicons
             name="create-outline"
             size={19}
-            color={extraOpen || extraRequirements.trim() ? colors.primary : colors.textSecondary}
+            color={extraRequirements.trim() ? colors.onPrimary : colors.textSecondary}
           />
-          {extraRequirements.trim() ? <View style={styles.iconDot} /> : null}
         </Pressable>
         <Pressable
           style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           onPress={() => setSettingsOpen(true)}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="AI 设置"
+          accessibilityLabel="AI 与云同步设置"
         >
           <Ionicons name="settings-outline" size={19} color={colors.textSecondary} />
         </Pressable>
       </View>
 
-      {/* 工具条:模板 / 规划 / 导入模式 */}
+      {/* 工具条:模板 / 导入模式 */}
       <View style={styles.toolbar}>
         <ChipButton
           icon="albums-outline"
@@ -390,24 +382,6 @@ export function TaskImportScreen() {
           accessibilityLabel={`选择模板,当前 ${preset?.name ?? '无'}`}
           style={styles.presetChip}
         />
-        <Pressable
-          style={({ pressed }) => [
-            styles.toolChip,
-            planOn && styles.toolChipWarning,
-            pressed && styles.pressed,
-          ]}
-          onPress={() => setReminderOpen(true)}
-          hitSlop={4}
-          accessibilityRole="button"
-          accessibilityLabel={planOn ? '规划:已开启导入提醒' : '规划:未开启导入提醒'}
-        >
-          <Ionicons
-            name="alarm-outline"
-            size={14}
-            color={planOn ? colors.warningText : colors.textSecondary}
-          />
-          <Text style={[styles.toolChipText, planOn && styles.toolChipTextWarning]}>规划</Text>
-        </Pressable>
 
         <View style={styles.spacer} />
 
@@ -431,35 +405,6 @@ export function TaskImportScreen() {
           })}
         </View>
       </View>
-
-      {/* 附加要求面板:默认收起;内容一次性,识别完成后自动清空 */}
-      {extraOpen ? (
-        <View style={styles.extraPanel}>
-          <TextInput
-            style={styles.extraInput}
-            value={extraRequirements}
-            onChangeText={setExtraRequirements}
-            multiline
-            maxLength={200}
-            editable={!extracting}
-            placeholder="对本批图片的补充要求,如:只提取会议类事项;忽略已取消的安排"
-            placeholderTextColor={colors.textMuted}
-          />
-          <View style={styles.extraFooter}>
-            <Text style={styles.extraHint}>仅本次识别生效,识别完成后自动清空</Text>
-            {extraRequirements ? (
-              <Pressable
-                onPress={() => setExtraRequirements('')}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel="清空附加要求"
-              >
-                <Text style={styles.extraClear}>清空</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
 
       {/* 中间区域:选图/预览;提示浮动在其上方(绝对定位覆盖,不挤压布局) */}
       <View style={styles.middle}>
@@ -645,6 +590,7 @@ export function TaskImportScreen() {
       <ImportConfirmModal
         visible={resultOpen}
         tasks={result}
+        plan={resultPlan}
         onClose={() => setResultOpen(false)}
         onImport={(count, firstDateKey) => {
           setImportNote(`已导入 ${count} 条任务,点击查看`);
@@ -652,9 +598,14 @@ export function TaskImportScreen() {
         }}
       />
       <AiSettingsModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <SyncSettingsModal visible={syncOpen} onClose={() => setSyncOpen(false)} />
       <PresetModal visible={presetOpen} onClose={() => setPresetOpen(false)} />
-      <ImportReminderModal visible={reminderOpen} onClose={() => setReminderOpen(false)} />
+      <ExtraRequirementsModal
+        visible={extraOpen}
+        value={extraRequirements}
+        editable={!extracting}
+        onClose={() => setExtraOpen(false)}
+        onSave={setExtraRequirements}
+      />
     </View>
   );
 }
@@ -694,48 +645,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  /** 附加要求待生效标记:图标右上角小圆点 */
-  iconDot: {
-    position: 'absolute',
-    top: 7,
-    right: 7,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  /** 附加要求已填写:入口按钮填充主色,图标反白 */
+  iconButtonActive: {
     backgroundColor: colors.primary,
-  },
-  extraPanel: {
-    marginTop: 10,
-    gap: 6,
-  },
-  extraInput: {
-    minHeight: 64,
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.text,
-    textAlignVertical: 'top',
-  },
-  extraFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  extraHint: {
-    flex: 1,
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  extraClear: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.primary,
+    borderColor: colors.primary,
   },
   toolbar: {
     flexDirection: 'row',
@@ -746,33 +659,8 @@ const styles = StyleSheet.create({
   spacer: {
     flex: 1,
   },
-  toolChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 30,
-    paddingHorizontal: 10,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    flexShrink: 1,
-  },
   presetChip: {
-    maxWidth: 150,
-  },
-  toolChipWarning: {
-    backgroundColor: colors.warningSoft,
-    borderColor: colors.warningBorder,
-  },
-  toolChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    flexShrink: 1,
-  },
-  toolChipTextWarning: {
-    color: colors.warningText,
+    maxWidth: 180,
   },
   modeSwitch: {
     flexDirection: 'row',

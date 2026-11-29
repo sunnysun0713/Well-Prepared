@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import type { ExtractionPreset } from '@/ai/presets';
 import { useAiSettings } from '@/ai/settings';
 import { ReminderTimeModal } from '@/components/ReminderTimeModal';
 import { reminderLabel } from '@/data/reminder-options';
@@ -10,35 +11,38 @@ const ACCENT = '#4F46E5';
 
 interface Props {
   visible: boolean;
+  /** 要配置规划提醒的模板 */
+  preset: ExtractionPreset | null;
   onClose: () => void;
 }
 
-/** 任务载入的「规划」选项:设置 AI 提取导入任务时自动带上的闹钟与短信提醒 */
-export function ImportReminderModal({ visible, onClose }: Props) {
+/** 模板的「规划」设置:设置用该模板导入任务时自动带上的闹钟与短信提醒 */
+export function ImportReminderModal({ visible, preset, onClose }: Props) {
   const { settings, updateSettings } = useAiSettings();
-  const [prevVisible, setPrevVisible] = useState(visible);
-  const [remind, setRemind] = useState<number | null>(settings.importReminderMinutes);
+  const [prevKey, setPrevKey] = useState('');
+  const [remind, setRemind] = useState<number | null>(preset?.remindMinutes ?? null);
   const [sound, setSound] = useState(
-    settings.importReminderSound || DEFAULT_REMINDER_SOUND,
+    preset?.remindSound || DEFAULT_REMINDER_SOUND,
   );
   const [smsRemind, setSmsRemind] = useState<number | null>(
-    settings.importSmsRemindMinutes,
+    preset?.smsRemindMinutes ?? null,
   );
   const [smsSound, setSmsSound] = useState(
-    settings.importSmsRemindSound || DEFAULT_REMINDER_SOUND,
+    preset?.smsRemindSound || DEFAULT_REMINDER_SOUND,
   );
   const [reminderOpen, setReminderOpen] = useState(false);
   const [smsReminderOpen, setSmsReminderOpen] = useState(false);
   const [error, setError] = useState('');
 
-  // 打开弹窗时重置为已保存设置(渲染期间派生,避免 effect 内 setState)
-  if (visible !== prevVisible) {
-    setPrevVisible(visible);
-    if (visible) {
-      setRemind(settings.importReminderMinutes);
-      setSound(settings.importReminderSound || DEFAULT_REMINDER_SOUND);
-      setSmsRemind(settings.importSmsRemindMinutes);
-      setSmsSound(settings.importSmsRemindSound || DEFAULT_REMINDER_SOUND);
+  // 打开弹窗或切换模板时重置为该模板已保存设置(渲染期间派生,避免 effect 内 setState)
+  const openKey = visible && preset ? preset.id : '';
+  if (openKey !== prevKey) {
+    setPrevKey(openKey);
+    if (visible && preset) {
+      setRemind(preset.remindMinutes ?? null);
+      setSound(preset.remindSound || DEFAULT_REMINDER_SOUND);
+      setSmsRemind(preset.smsRemindMinutes ?? null);
+      setSmsSound(preset.smsRemindSound || DEFAULT_REMINDER_SOUND);
       setReminderOpen(false);
       setSmsReminderOpen(false);
       setError('');
@@ -46,6 +50,7 @@ export function ImportReminderModal({ visible, onClose }: Props) {
   }
 
   const save = async () => {
+    if (!preset) return;
     // 开启自动提醒前确认通知权限,避免"设了却不响"
     if ((remind != null || smsRemind != null) && NOTIFICATIONS_SUPPORTED) {
       const granted = await ensureNotificationPermission();
@@ -56,10 +61,17 @@ export function ImportReminderModal({ visible, onClose }: Props) {
     }
     updateSettings({
       ...settings,
-      importReminderMinutes: remind,
-      importReminderSound: sound,
-      importSmsRemindMinutes: smsRemind,
-      importSmsRemindSound: smsSound,
+      templates: settings.templates.map((t) =>
+        t.id === preset.id
+          ? {
+              ...t,
+              remindMinutes: remind,
+              remindSound: sound,
+              smsRemindMinutes: smsRemind,
+              smsRemindSound: smsSound,
+            }
+          : t,
+      ),
     });
     onClose();
   };
@@ -68,8 +80,8 @@ export function ImportReminderModal({ visible, onClose }: Props) {
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
-          <Text style={styles.title}>规划</Text>
-          <Text style={styles.hint}>AI 提取导入的任务会自动带上这里的提醒</Text>
+          <Text style={styles.title}>{preset ? `${preset.name} · 规划` : '规划'}</Text>
+          <Text style={styles.hint}>使用该模板导入的任务会自动带上这里的提醒</Text>
 
           <Text style={styles.label}>闹钟提醒</Text>
           <View style={styles.reminderRow}>

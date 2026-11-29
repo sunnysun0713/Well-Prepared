@@ -1,14 +1,23 @@
 import { useState } from 'react';
 import { AddTaskModal } from '@/components/AddTaskModal';
 import { dateLabel } from '@/ai/parse';
-import { useAiSettings } from '@/ai/settings';
 import type { ExtractedTask } from '@/ai/types';
+import { DEFAULT_REMINDER_SOUND } from '@/data/reminder-sounds';
 import { dateKeyOf, parseDateKey, type Task } from '@/data/tasks';
 import { useTasks } from '@/data/tasks-context';
+
+export interface ImportPlanReminder {
+  remindMinutes: number | null;
+  remindSound: string;
+  smsRemindMinutes: number | null;
+  smsRemindSound: string;
+}
 
 interface Props {
   visible: boolean;
   tasks: ExtractedTask[];
+  /** 本批识别所用模板的规划提醒(手动确认时预填进表单) */
+  plan?: ImportPlanReminder;
   onClose: () => void;
   /** 导入完成后回调实际写入条数与首条任务日期键(供提示跳转) */
   onImport: (count: number, firstDateKey?: string) => void;
@@ -33,9 +42,8 @@ function formTaskOf(task: ExtractedTask): Task {
  * 手动确认:逐条套用「新增任务」弹窗,长时/短时任务分别显示对应的设置模板。
  * 确认一条即写入一条,最后一条确认后结束;取消/跳过不会写入当前条。
  */
-export function ImportConfirmModal({ visible, tasks, onClose, onImport }: Props) {
+export function ImportConfirmModal({ visible, tasks, plan, onClose, onImport }: Props) {
   const { addTask } = useTasks();
-  const { settings } = useAiSettings();
   const [prevVisible, setPrevVisible] = useState(visible);
   const [index, setIndex] = useState(0);
   const [imported, setImported] = useState(0);
@@ -73,13 +81,15 @@ export function ImportConfirmModal({ visible, tasks, onClose, onImport }: Props)
       date={date}
       initialTask={{
         ...formTaskOf(current),
-        // 把「规划」里的导入提醒预填到表单,用户能看见并随时改
-        remindAdvanceMinutes: settings.importReminderMinutes ?? undefined,
+        // 把当前所用模板「规划」里的导入提醒预填到表单,用户能看见并随时改
+        remindAdvanceMinutes: plan?.remindMinutes ?? undefined,
         remindSound:
-          settings.importReminderMinutes != null ? settings.importReminderSound : undefined,
-        smsRemindAdvanceMinutes: settings.importSmsRemindMinutes ?? undefined,
+          plan?.remindMinutes != null ? (plan.remindSound || DEFAULT_REMINDER_SOUND) : undefined,
+        smsRemindAdvanceMinutes: plan?.smsRemindMinutes ?? undefined,
         smsRemindSound:
-          settings.importSmsRemindMinutes != null ? settings.importSmsRemindSound : undefined,
+          plan?.smsRemindMinutes != null
+            ? (plan.smsRemindSound || DEFAULT_REMINDER_SOUND)
+            : undefined,
       }}
       lockKind
       progressText={

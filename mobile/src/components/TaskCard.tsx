@@ -11,12 +11,14 @@ interface Props {
   task: Task;
   /** 时间已过,整卡弱化显示 */
   past: boolean;
+  /** 与同日其它任务时间重复:边框标红提示 */
+  timeConflict?: boolean;
   /** 跳转到指定日期(派生任务的开始↔结束快捷入口) */
   onJumpToDate?: (date: Date) => void;
 }
 
 /** 任务卡片:左侧时间列(点按改时间)+ 标题/备注 + 提醒标记 + 跳转/设置/收藏 */
-export function TaskCard({ task, past, onJumpToDate }: Props) {
+export function TaskCard({ task, past, timeConflict, onJumpToDate }: Props) {
   const { updateTask, getTaskById } = useTasks();
   const [addOpen, setAddOpen] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
@@ -38,7 +40,14 @@ export function TaskCard({ task, past, onJumpToDate }: Props) {
       : null;
 
   return (
-    <View style={[styles.card, task.favorite && styles.cardFavorite, past && styles.past]}>
+    <View
+      style={[
+        styles.card,
+        task.favorite && styles.cardFavorite,
+        timeConflict && styles.cardConflict,
+        past && styles.past,
+      ]}
+    >
       <Pressable
         onPress={() => (derived ? setAddOpen(true) : setTimeOpen(true))}
         hitSlop={6}
@@ -169,6 +178,11 @@ const styles = StyleSheet.create({
   cardFavorite: {
     borderColor: colors.warningBorder,
     backgroundColor: '#FFFDF7',
+  },
+  /** 与同日其它任务时间重复:红色边框;放在收藏样式之后以覆盖其边框色 */
+  cardConflict: {
+    borderWidth: 1,
+    borderColor: colors.danger,
   },
   past: {
     opacity: 0.5,

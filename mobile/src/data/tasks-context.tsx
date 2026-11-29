@@ -260,9 +260,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     (date: Date) => {
       // 长时任务只出现在「长时任务」面板,当日列表只展示短时任务
       const direct = state[dateKeyOf(date)] ?? [];
+      // 按起始时间升序;时间重复时按录入先后(数组顺序)稳定排列
       return direct
         .filter((task) => !isSpanTask(task))
-        .sort((a, b) => a.startTime.localeCompare(b.startTime));
+        .map((task, index) => ({ task, index }))
+        .sort(
+          (a, b) =>
+            a.task.startTime.localeCompare(b.task.startTime) || a.index - b.index,
+        )
+        .map(({ task }) => task);
     },
     [state],
   );

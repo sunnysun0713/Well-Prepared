@@ -10,6 +10,14 @@ export interface ExtractionPreset {
   icon: string;
   /** 发送给视觉模型的提取规则(提示词) */
   prompt: string;
+  /** 使用该模板导入任务时自动设置的闹钟提前分钟数;null/未设表示不自动设置 */
+  remindMinutes?: number | null;
+  /** 自动闹钟使用的铃声 id */
+  remindSound?: string;
+  /** 使用该模板导入任务时自动设置的短信提醒提前分钟数;null/未设表示不自动设置 */
+  smsRemindMinutes?: number | null;
+  /** 短信提醒使用的铃声 id */
+  smsRemindSound?: string;
 }
 
 /** 历史版本的输出格式(用于迁移已保存到本地设置里的模板提示词) */

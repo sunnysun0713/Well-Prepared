@@ -8,6 +8,7 @@ import {
   type SetStateAction,
 } from 'react';
 import type { ExtractedTask } from '@/ai/types';
+import type { ImportPlanReminder } from './import-confirm-modal';
 
 /** 已选图片(原始 uri 供预览,识别阶段再压缩) */
 export interface PickedImage {
@@ -38,6 +39,8 @@ interface ImportSessionValue {
   setExtracting: Dispatch<SetStateAction<boolean>>;
   result: ExtractedTask[];
   setResult: Dispatch<SetStateAction<ExtractedTask[]>>;
+  resultPlan: ImportPlanReminder | undefined;
+  setResultPlan: Dispatch<SetStateAction<ImportPlanReminder | undefined>>;
   resultOpen: boolean;
   setResultOpen: Dispatch<SetStateAction<boolean>>;
   /** 进行中的识别请求,放在模块外以便切换模块后仍可取消 */
@@ -59,6 +62,7 @@ export function ImportSessionProvider({ children }: { children: ReactNode }) {
   const [extraRequirements, setExtraRequirements] = useState('');
   const [extracting, setExtracting] = useState(false);
   const [result, setResult] = useState<ExtractedTask[]>([]);
+  const [resultPlan, setResultPlan] = useState<ImportPlanReminder | undefined>(undefined);
   const [resultOpen, setResultOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -79,6 +83,8 @@ export function ImportSessionProvider({ children }: { children: ReactNode }) {
         setExtracting,
         result,
         setResult,
+        resultPlan,
+        setResultPlan,
         resultOpen,
         setResultOpen,
         abortRef,
