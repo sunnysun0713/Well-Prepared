@@ -23,6 +23,23 @@ interface Props {
   onClose: () => void;
 }
 
+/** 周一 → 周日的蓝色渐变端点:从深到浅 */
+const WEEK_BLUE_STOPS = [
+  '#1E40AF',
+  '#1D4ED8',
+  '#2563EB',
+  '#3B82F6',
+  '#60A5FA',
+  '#8FC1FB',
+  '#BFDCFE',
+  '#E6F2FF',
+];
+
+/** 深蓝底用白字,浅蓝底用深色字 */
+function dayTextColor(weekPos: number): string {
+  return weekPos <= 2 ? '#FFFFFF' : '#12306E';
+}
+
 interface DayInfo {
   day: number;
   key: string;
@@ -33,6 +50,8 @@ interface DayInfo {
   inPlan: boolean;
   /** 被保护卡抵消的缺勤日 */
   protectedDay: boolean;
+  /** 周一=0 … 周日=6,用于周一到周日的蓝色渐变 */
+  weekPos: number;
 }
 
 /** 学习统计:顶部连续天数 + 月历打卡带 + 今日充电进度 */
@@ -82,6 +101,7 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
       completed: isDayCompleted(plan, key),
       inPlan,
       protectedDay: plan.protectedDays.includes(key),
+      weekPos: (date.getDay() + 6) % 7,
     };
   };
 
@@ -187,42 +207,82 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
               <View style={styles.grid}>
                 {infos.map((info, index) => {
                   if (!info) return <View key={`blank-${index}`} style={styles.cell} />;
-                  // 同一周内相邻的学习日连成一条打卡带
+                  // 同一周内相邻的学习日连成一条打卡带;今天用圆球展示,不参与连接
                   const prev = index % 7 > 0 ? infos[index - 1] : null;
                   const next = index % 7 < 6 ? infos[index + 1] : null;
-                  const leftConnected = Boolean(info.studied && prev?.studied);
-                  const rightConnected = Boolean(info.studied && next?.studied);
+                  const barDay = info.studied && !info.isToday;
+                  const leftConnected = Boolean(
+                    barDay && prev?.studied && !prev?.isToday,
+                  );
+                  const rightConnected = Boolean(
+                    barDay && next?.studied && !next?.isToday,
+                  );
                   const outside = !info.inPlan;
+                  const gradient: [string, string] = [
+                    WEEK_BLUE_STOPS[info.weekPos],
+                    WEEK_BLUE_STOPS[info.weekPos + 1],
+                  ];
+                  const textColor = dayTextColor(info.weekPos);
+                  const protectedDay = info.protectedDay && !info.studied && !info.isToday;
                   return (
                     <View key={info.key} style={styles.cell}>
-                      {info.studied ? (
-                        <View
+                      {barDay ? (
+                        <LinearGradient
+                          colors={gradient}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 0 }}
                           style={[
                             styles.dayBar,
-                            info.completed ? styles.dayBarDone : styles.dayBarPartial,
                             leftConnected && styles.barMergeLeft,
                             rightConnected && styles.barMergeRight,
+                            !info.completed && styles.dayBarPartial,
                           ]}
                         />
                       ) : null}
-                      <View style={[styles.dayInner, info.isToday && styles.todayRing]}>
-                        <Text
-                          style={[
-                            styles.dayText,
-                            outside && !info.isToday && styles.dayTextOutside,
-                            info.studied &&
-                              (info.completed ? styles.dayTextDone : styles.dayTextPartial),
-                            info.isToday && styles.dayTextToday,
-                          ]}
-                        >
-                          {info.day}
-                        </Text>
-                      </View>
-                      {info.protectedDay && !info.studied ? (
-                        <View style={styles.protectMark} pointerEvents="none">
-                          <Ionicons name="flash" size={10} color={colors.primary} />
+
+                      {/* 断电(被保护)的一天:电池形状 + 黑色边框 */}
+                      {protectedDay ? (
+                        <View style={styles.batteryWrap}>
+                          <View style={styles.batteryCap} />
+                          <View style={styles.batteryBody}>
+                            <Text style={styles.dayText}>{info.day}</Text>
+                          </View>
                         </View>
-                      ) : null}
+                      ) : info.isToday ? (
+                        info.studied ? (
+                          <LinearGradient
+                            colors={gradient}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={styles.todayBall}
+                          >
+                            <Text
+                              style={[styles.dayText, styles.dayTextStrong, { color: textColor }]}
+                            >
+                              {info.day}
+                            </Text>
+                          </LinearGradient>
+                        ) : (
+                          <View style={[styles.todayBall, styles.todayBallEmpty]}>
+                            <Text style={[styles.dayText, styles.dayTextStrong]}>
+                              {info.day}
+                            </Text>
+                          </View>
+                        )
+                      ) : (
+                        <View style={styles.dayInner}>
+                          <Text
+                            style={[
+                              styles.dayText,
+                              outside && styles.dayTextOutside,
+                              info.studied && styles.dayTextStrong,
+                              info.studied && { color: textColor },
+                            ]}
+                          >
+                            {info.day}
+                          </Text>
+                        </View>
+                      )}
                     </View>
                   );
                 })}
@@ -411,7 +471,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  /** 已学习日期的紫色底:相邻两天相连时首尾圆角合并 */
+  /** 已学习日期的蓝色渐变底:相邻两天相连时首尾圆角合并 */
   dayBar: {
     position: 'absolute',
     top: 5,
@@ -420,11 +480,9 @@ const styles = StyleSheet.create({
     right: 0,
     borderRadius: 16,
   },
-  dayBarDone: {
-    backgroundColor: colors.primary,
-  },
+  /** 部分完成:降低透明度,与完整完成区分 */
   dayBarPartial: {
-    backgroundColor: colors.primaryBorder,
+    opacity: 0.55,
   },
   barMergeLeft: {
     borderTopLeftRadius: 0,
@@ -441,10 +499,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  /** 今天:白色描边,与打卡带叠加显示 */
-  todayRing: {
-    borderWidth: 2,
-    borderColor: colors.onPrimary,
+  /** 今天:独立圆球,不和前后打卡带相连 */
+  todayBall: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  todayBallEmpty: {
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
+    borderColor: colors.borderStrong,
   },
   dayText: {
     fontSize: 14,
@@ -455,16 +521,31 @@ const styles = StyleSheet.create({
   dayTextOutside: {
     color: colors.textMuted,
   },
-  dayTextDone: {
-    color: colors.onPrimary,
+  dayTextStrong: {
     fontWeight: '700',
   },
-  dayTextPartial: {
-    color: colors.primary,
-    fontWeight: '700',
+  /** 断电日:电池轮廓,黑色边框 */
+  batteryWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  dayTextToday: {
-    fontWeight: '800',
+  batteryCap: {
+    width: 9,
+    height: 4,
+    backgroundColor: '#111827',
+    borderTopLeftRadius: 2,
+    borderTopRightRadius: 2,
+    marginBottom: -1,
+  },
+  batteryBody: {
+    width: 30,
+    height: 28,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: '#111827',
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   protectCard: {
     backgroundColor: colors.surface,
@@ -550,11 +631,6 @@ const styles = StyleSheet.create({
   slotFilled: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
-  },
-  /** 日历中被保护卡抵消的缺勤日:底部小盾牌 */
-  protectMark: {
-    position: 'absolute',
-    bottom: 1,
   },
   pressed: {
     opacity: 0.6,
