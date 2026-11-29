@@ -23,9 +23,9 @@ interface Props {
   onClose: () => void;
 }
 
-/** 周一 → 周日的蓝色渐变端点:从深到浅 */
+/** 周日 → 周六的蓝色渐变端点:从深到浅 */
 const WEEK_BLUE_STOPS = [
-  '#1E40AF',
+  '#1E3A8A',
   '#1D4ED8',
   '#2563EB',
   '#3B82F6',
@@ -50,7 +50,7 @@ interface DayInfo {
   inPlan: boolean;
   /** 被保护卡抵消的缺勤日 */
   protectedDay: boolean;
-  /** 周一=0 … 周日=6,用于周一到周日的蓝色渐变 */
+  /** 周日=0 … 周六=6,用于周日到周六的蓝色渐变 */
   weekPos: number;
 }
 
@@ -101,7 +101,7 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
       completed: isDayCompleted(plan, key),
       inPlan,
       protectedDay: plan.protectedDays.includes(key),
-      weekPos: (date.getDay() + 6) % 7,
+      weekPos: date.getDay(),
     };
   };
 
@@ -207,23 +207,22 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
               <View style={styles.grid}>
                 {infos.map((info, index) => {
                   if (!info) return <View key={`blank-${index}`} style={styles.cell} />;
-                  // 同一周内相邻的学习日连成一条打卡带;今天用圆球展示,不参与连接
+                  // 同一周内相邻的学习日/保护日连成一条打卡带;今天用圆球展示,不参与连接
                   const prev = index % 7 > 0 ? infos[index - 1] : null;
                   const next = index % 7 < 6 ? infos[index + 1] : null;
-                  const barDay = info.studied && !info.isToday;
-                  const leftConnected = Boolean(
-                    barDay && prev?.studied && !prev?.isToday,
-                  );
-                  const rightConnected = Boolean(
-                    barDay && next?.studied && !next?.isToday,
-                  );
+                  const protectedDay = info.protectedDay && !info.isToday;
+                  const barDay = (info.studied || protectedDay) && !info.isToday;
+                  // 相邻日子也有色块(已学习或被保护)时才相连
+                  const connects = (day: DayInfo | null) =>
+                    Boolean(day && !day.isToday && (day.studied || day.protectedDay));
+                  const leftConnected = Boolean(barDay && connects(prev));
+                  const rightConnected = Boolean(barDay && connects(next));
                   const outside = !info.inPlan;
                   const gradient: [string, string] = [
                     WEEK_BLUE_STOPS[info.weekPos],
                     WEEK_BLUE_STOPS[info.weekPos + 1],
                   ];
                   const textColor = dayTextColor(info.weekPos);
-                  const protectedDay = info.protectedDay && !info.studied && !info.isToday;
                   return (
                     <View key={info.key} style={styles.cell}>
                       {barDay ? (
@@ -235,18 +234,27 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
                             styles.dayBar,
                             leftConnected && styles.barMergeLeft,
                             rightConnected && styles.barMergeRight,
-                            !info.completed && styles.dayBarPartial,
+                            info.studied && !info.completed && styles.dayBarPartial,
                           ]}
                         />
                       ) : null}
 
-                      {/* 断电(被保护)的一天:电池形状 + 黑色边框 */}
+                      {/* 断电(被保护)的一天:电池形状,内部填充当日颜色,与色块相连 */}
                       {protectedDay ? (
                         <View style={styles.batteryWrap}>
                           <View style={styles.batteryCap} />
-                          <View style={styles.batteryBody}>
-                            <Text style={styles.dayText}>{info.day}</Text>
-                          </View>
+                          <LinearGradient
+                            colors={gradient}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={styles.batteryBody}
+                          >
+                            <Text
+                              style={[styles.dayText, styles.dayTextStrong, { color: textColor }]}
+                            >
+                              {info.day}
+                            </Text>
+                          </LinearGradient>
                         </View>
                       ) : info.isToday ? (
                         info.studied ? (
@@ -543,7 +551,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1.5,
     borderColor: '#111827',
-    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
