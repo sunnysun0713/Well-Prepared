@@ -75,6 +75,7 @@ export function StreakCard({ plan, today, onPress }: Props) {
                   day.state === 'missed' && styles.dayMissed,
                   day.state === 'rest' && styles.dayRest,
                   day.state === 'outside' && styles.dayOutside,
+                  day.state === 'protected' && styles.dayProtected,
                   isToday && styles.dayToday,
                 ]}
               >
@@ -83,6 +84,7 @@ export function StreakCard({ plan, today, onPress }: Props) {
                     styles.dayText,
                     day.state === 'done' && styles.dayTextDone,
                     day.state === 'partial' && styles.dayTextPartial,
+                    day.state === 'protected' && styles.dayTextProtected,
                   ]}
                 >
                   {day.date.getDate()}
@@ -179,6 +181,12 @@ const styles = StyleSheet.create({
   dayOutside: {
     opacity: 0.3,
   },
+  /** 保护卡抵消的缺勤日:浅紫底,不打断连续 */
+  dayProtected: {
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+  },
   dayToday: {
     borderWidth: 1.5,
     borderColor: colors.primaryBorder,
@@ -194,6 +202,10 @@ const styles = StyleSheet.create({
   },
   dayTextPartial: {
     color: colors.warningText,
+  },
+  dayTextProtected: {
+    color: colors.primary,
+    fontWeight: '600',
   },
   hint: {
     fontSize: 11,

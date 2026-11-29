@@ -4,6 +4,11 @@ import type { RegularGroup, RegularPlan } from './types';
 
 export const WEEKDAY_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
 
+/** 断电保护卡上限 */
+export const MAX_PROTECT_CARDS = 2;
+/** 每连续打卡多少天恢复一张保护卡 */
+export const PROTECT_REWARD_DAYS = 7;
+
 /** 星期选择顺序:周一 … 周日(数据里 0 表示周日) */
 export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
@@ -148,14 +153,15 @@ export function streakDays(plan: RegularPlan, today: Date = new Date()): number 
     if (idx == null || idx < startIdx) break;
     if (isStudyDay(plan, cursor)) {
       if (hasAnyProgress(plan, key)) count += 1;
-      else break;
+      // 保护卡抵消的缺勤日:不打断连续,也不增加天数
+      else if (!plan.protectedDays.includes(key)) break;
     }
     cursor.setDate(cursor.getDate() - 1);
   }
   return count;
 }
 
-export type DayState = 'done' | 'partial' | 'missed' | 'rest' | 'outside';
+export type DayState = 'done' | 'partial' | 'missed' | 'rest' | 'outside' | 'protected';
 
 export interface DayStatus {
   key: string;
@@ -184,10 +190,102 @@ export function recentDays(
     else if (!isStudyDay(plan, date)) state = 'rest';
     else if (isDayCompleted(plan, key)) state = 'done';
     else if (hasAnyProgress(plan, key)) state = 'partial';
+    else if (plan.protectedDays.includes(key)) state = 'protected';
     else state = 'missed';
     list.push({ key, date, state });
   }
   return list;
+}
+
+export interface ProtectInfo {
+  cards: number;
+  /** 距离下一张保护卡还需要连续学习的天数(已满时无意义) */
+  remaining: number;
+  full: boolean;
+}
+
+/** 断电保护卡当前状态与下一张的距离 */
+export function protectInfo(plan: RegularPlan, today: Date = new Date()): ProtectInfo {
+  const streak = streakDays(plan, today);
+  const nextMilestone = (Math.floor(streak / PROTECT_REWARD_DAYS) + 1) * PROTECT_REWARD_DAYS;
+  return {
+    cards: plan.protectCards,
+    remaining: Math.max(1, nextMilestone - streak),
+    full: plan.protectCards >= MAX_PROTECT_CARDS,
+  };
+}
+
+/**
+ * 缺勤自动消耗保护卡:
+ * 最近一次学习日之后若有连续缺勤的学习日,且保护卡足以覆盖整段缺勤,则消耗对应张数;
+ * 覆盖不了就不消耗(反正连续天数已断,先把卡留着)。
+ */
+export function applyStreakProtection(
+  plan: RegularPlan,
+  today: Date = new Date(),
+): RegularPlan {
+  if (plan.protectCards <= 0) return plan;
+  const todayIdx = dayIndex(dateKeyOf(today));
+  const startIdx = dayIndex(plan.startDateKey);
+  const startDate = parseDateKey(plan.startDateKey);
+  if (todayIdx == null || startIdx == null || !startDate) return plan;
+
+  // 最近一次有进度的学习日(今天之前)
+  let lastProgressIdx: number | null = null;
+  for (const key of Object.keys(plan.progress)) {
+    if (!isStudyDayKey(plan, key) || !hasAnyProgress(plan, key)) continue;
+    const idx = dayIndex(key);
+    if (idx == null || idx >= todayIdx) continue;
+    if (lastProgressIdx == null || idx > lastProgressIdx) lastProgressIdx = idx;
+  }
+  if (lastProgressIdx == null) return plan;
+
+  // 收集最近学习日之后、今天之前的连续缺勤学习日
+  const gap: string[] = [];
+  for (let i = lastProgressIdx - startIdx + 1; i < plan.durationDays; i += 1) {
+    const date = new Date(startDate);
+    date.setDate(startDate.getDate() + i);
+    const idx = dayIndex(dateKeyOf(date));
+    if (idx == null || idx >= todayIdx) break;
+    if (!isStudyDay(plan, date)) continue;
+    const key = dateKeyOf(date);
+    if (hasAnyProgress(plan, key)) break;
+    if (plan.protectedDays.includes(key)) continue;
+    gap.push(key);
+  }
+
+  if (gap.length === 0 || gap.length > plan.protectCards) return plan;
+  return {
+    ...plan,
+    protectCards: plan.protectCards - gap.length,
+    protectedDays: [...new Set([...plan.protectedDays, ...gap])],
+  };
+}
+
+/** 连续打卡达到 7 的倍数时恢复保护卡,最多 2 张;到上限后里程碑照常推进 */
+export function applyProtectRewards(
+  plan: RegularPlan,
+  today: Date = new Date(),
+): RegularPlan {
+  const streak = streakDays(plan, today);
+  let rewardStreak = plan.protectRewardStreak;
+  let cards = plan.protectCards;
+  let changed = false;
+  while (streak >= rewardStreak + PROTECT_REWARD_DAYS) {
+    rewardStreak += PROTECT_REWARD_DAYS;
+    if (cards < MAX_PROTECT_CARDS) cards += 1;
+    changed = true;
+  }
+  if (!changed) return plan;
+  return { ...plan, protectCards: cards, protectRewardStreak: rewardStreak };
+}
+
+/** 数据归一化:先按缺勤消耗保护卡,再按连续天数恢复保护卡 */
+export function normalizeProtection(
+  plan: RegularPlan,
+  today: Date = new Date(),
+): RegularPlan {
+  return applyProtectRewards(applyStreakProtection(plan, today), today);
 }
 
 /** 从 from(含)起下一个学习日;计划已结束返回 null */

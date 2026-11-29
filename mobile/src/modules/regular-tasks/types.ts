@@ -33,5 +33,11 @@ export interface RegularPlan {
   groups: RegularGroup[];
   /** 打卡记录:dateKey → groupId → 已完成组数 */
   progress: Record<string, Record<string, number>>;
+  /** 断电保护卡数量,上限 2 张;缺勤时自动消耗一张保住连续天数 */
+  protectCards: number;
+  /** 已发放保护卡奖励的连续天数里程碑(7 / 14 …) */
+  protectRewardStreak: number;
+  /** 被保护卡抵消的缺勤学习日(日期键),不打断连续学习天数 */
+  protectedDays: string[];
   createdAt: number;
 }

@@ -11,6 +11,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { dateKeyOf } from '@/data/tasks';
+import { MAX_PROTECT_CARDS, normalizeProtection } from './plan';
 import type { RegularGroup, RegularPlan } from './types';
 
 /** 规律任务存档键:计划列表 + 当前选中的计划 */
@@ -89,6 +90,11 @@ function parsePlan(value: unknown): RegularPlan | null {
         : null,
     groups,
     progress: parseProgress(raw.progress),
+    protectCards: asInt(raw.protectCards, 0, MAX_PROTECT_CARDS, MAX_PROTECT_CARDS),
+    protectRewardStreak: asInt(raw.protectRewardStreak, 0, 1_000_000, 0),
+    protectedDays: Array.isArray(raw.protectedDays)
+      ? raw.protectedDays.filter((key): key is string => typeof key === 'string')
+      : [],
     createdAt:
       typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
         ? raw.createdAt
@@ -151,6 +157,10 @@ function buildStreakDemoPlan(today: Date): RegularPlan {
       { id: 'group-2', label: '复习', dailyAmount: 2, unitsEach: 50 },
     ],
     progress,
+    // 演示:初始 0 张,连续 10 天会在归一化时补发 1 张(第 7 天里程碑)
+    protectCards: 0,
+    protectRewardStreak: 0,
+    protectedDays: [],
     createdAt: Date.now(),
   };
 }
@@ -162,7 +172,8 @@ type Action =
   | { type: 'ACTIVE'; id: string }
   | { type: 'RENAME'; id: string; title: string }
   | { type: 'INCREMENT'; planId: string; dateKey: string; groupId: string }
-  | { type: 'COMPLETE_DAY'; planId: string; dateKey: string };
+  | { type: 'COMPLETE_DAY'; planId: string; dateKey: string }
+  | { type: 'NORMALIZE'; today: number };
 
 function withActive(state: StoredState, plans: RegularPlan[]): StoredState {
   const activePlanId = plans.some((plan) => plan.id === state.activePlanId)
@@ -227,6 +238,17 @@ function reducer(state: StoredState, action: Action): StoredState {
           };
         }),
       };
+    case 'NORMALIZE': {
+      // 缺勤消耗保护卡 / 连续 7 天恢复保护卡:无变化时返回原状态,避免无效渲染
+      const now = new Date(action.today);
+      let changed = false;
+      const plans = state.plans.map((plan) => {
+        const next = normalizeProtection(plan, now);
+        if (next !== plan) changed = true;
+        return next;
+      });
+      return changed ? { ...state, plans } : state;
+    }
   }
 }
 
@@ -286,6 +308,12 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
       // 保存失败不影响本次使用,下次变更时重试
     });
   }, [hydrated, state]);
+
+  // 计划变化后归一化保护卡:补发 7 天奖励、对连续缺勤自动消耗
+  useEffect(() => {
+    if (!hydrated) return;
+    dispatch({ type: 'NORMALIZE', today: Date.now() });
+  }, [hydrated, state.plans]);
 
   const setActivePlanId = useCallback((id: string) => {
     dispatch({ type: 'ACTIVE', id });

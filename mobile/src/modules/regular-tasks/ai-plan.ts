@@ -1,7 +1,7 @@
 import { chatCompletion } from '@/ai/openai-compat';
 import { getProviderConfig } from '@/ai/providers';
 import { parseDateKey } from '@/data/tasks';
-import { WEEKDAY_LABELS, WEEKDAY_ORDER } from './plan';
+import { MAX_PROTECT_CARDS, WEEKDAY_LABELS, WEEKDAY_ORDER } from './plan';
 import type { RegularGroup, RegularPlan } from './types';
 
 /** 创建计划时用户提供的时间情况 */
@@ -124,6 +124,9 @@ function normalizePlan(raw: unknown, request: PlanRequest): RegularPlan {
     dailyMinutes: request.dailyMinutes,
     groups: parseGroups(data.groups),
     progress: {},
+    protectCards: MAX_PROTECT_CARDS,
+    protectRewardStreak: 0,
+    protectedDays: [],
     createdAt: Date.now(),
   };
 }
@@ -173,6 +176,9 @@ export function buildLocalPlan(request: PlanRequest): RegularPlan {
       { id: 'group-2', label: '复习', dailyAmount: reviewAmount, unitsEach: 1 },
     ],
     progress: {},
+    protectCards: MAX_PROTECT_CARDS,
+    protectRewardStreak: 0,
+    protectedDays: [],
     createdAt: Date.now(),
   };
 }

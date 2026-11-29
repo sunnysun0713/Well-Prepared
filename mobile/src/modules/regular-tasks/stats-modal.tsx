@@ -5,11 +5,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { dateKeyOf, dayIndex } from '@/data/tasks';
 import { colors, radius, shadow } from '@/theme';
 import {
-  completedInGroup,
   hasAnyProgress,
   isDayCompleted,
-  isStudyDay,
+  MAX_PROTECT_CARDS,
   planEndDateKey,
+  PROTECT_REWARD_DAYS,
+  protectInfo,
   streakDays,
   WEEKDAY_LABELS,
 } from './plan';
@@ -30,6 +31,8 @@ interface DayInfo {
   studied: boolean;
   completed: boolean;
   inPlan: boolean;
+  /** 被保护卡抵消的缺勤日 */
+  protectedDay: boolean;
 }
 
 /** 学习统计:顶部连续天数 + 月历打卡带 + 今日充电进度 */
@@ -52,7 +55,6 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
   const streak = streakDays(plan, today);
   const startIdx = dayIndex(plan.startDateKey);
   const endIdx = dayIndex(planEndDateKey(plan));
-  const todayKey = dateKeyOf(today);
 
   // 当月网格:周日起始,固定 6 行
   const leading = new Date(viewYear, viewMonth, 1).getDay();
@@ -79,19 +81,12 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
       studied: hasAnyProgress(plan, key),
       completed: isDayCompleted(plan, key),
       inPlan,
+      protectedDay: plan.protectedDays.includes(key),
     };
   };
 
   const infos = cells.map((day) => (day === null ? null : infoOf(day)));
-
-  // 今日充电进度(底部断电保护卡)
-  const todayGroupsDone = plan.groups.reduce(
-    (sum, group) => sum + completedInGroup(plan, todayKey, group),
-    0,
-  );
-  const todayGroupsTotal = plan.groups.reduce((sum, group) => sum + group.dailyAmount, 0);
-  const todayStudy = isStudyDay(plan, today);
-  const todayDone = isDayCompleted(plan, todayKey);
+  const protect = protectInfo(plan, today);
 
   const goPrevMonth = () => {
     if (viewMonth === 0) {
@@ -223,6 +218,15 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
                           {info.day}
                         </Text>
                       </View>
+                      {info.protectedDay && !info.studied ? (
+                        <View style={styles.protectMark} pointerEvents="none">
+                          <Ionicons
+                            name="shield-checkmark"
+                            size={9}
+                            color={colors.primary}
+                          />
+                        </View>
+                      ) : null}
                     </View>
                   );
                 })}
@@ -233,26 +237,43 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
             <View style={styles.protectCard}>
               <View style={styles.protectTop}>
                 <View style={styles.protectIcon}>
-                  <Ionicons name="flash" size={26} color={colors.primary} />
+                  <Ionicons name="shield-checkmark" size={26} color={colors.primary} />
                 </View>
                 <View style={styles.protectText}>
-                  <Text style={styles.protectTitle}>断电保护卡</Text>
+                  <View style={styles.protectTitleRow}>
+                    <Text style={styles.protectTitle}>断电保护卡</Text>
+                    <View style={styles.protectBadge}>
+                      <Text style={styles.protectBadgeText}>
+                        {protect.cards}/{MAX_PROTECT_CARDS}
+                      </Text>
+                    </View>
+                  </View>
                   <Text style={styles.protectDesc}>
-                    完成每天的全部要求,自动帮你保住连续学习天数不掉线
+                    忘记学习时自动消耗 1 张,保住连续天数;每连续打卡{' '}
+                    {PROTECT_REWARD_DAYS} 天恢复 1 张,最多 {MAX_PROTECT_CARDS} 张
                   </Text>
                 </View>
               </View>
               <View style={styles.protectFooter}>
                 <Text style={styles.protectFooterLabel}>
-                  {todayStudy
-                    ? todayDone
-                      ? '今日已充电 · 已装备'
-                      : '完成今日要求即可装备'
-                    : '今天休息 · 明天继续'}
+                  {protect.full
+                    ? '已装备上限,继续保持'
+                    : `再连续 ${protect.remaining} 天恢复 1 张`}
                 </Text>
-                <Text style={styles.protectFooterValue}>
-                  {todayGroupsDone}/{todayGroupsTotal} 组
-                </Text>
+                <View style={styles.slots}>
+                  {Array.from({ length: MAX_PROTECT_CARDS }, (_, index) => (
+                    <View
+                      key={index}
+                      style={[styles.slot, index < protect.cards && styles.slotFilled]}
+                    >
+                      <Ionicons
+                        name="flash"
+                        size={11}
+                        color={index < protect.cards ? colors.onPrimary : colors.textMuted}
+                      />
+                    </View>
+                  ))}
+                </View>
               </View>
             </View>
           </ScrollView>
@@ -473,10 +494,29 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 4,
   },
+  protectTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   protectTitle: {
     fontSize: 17,
     fontWeight: '700',
     color: colors.text,
+  },
+  protectBadge: {
+    height: 20,
+    paddingHorizontal: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  protectBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+    fontVariant: ['tabular-nums'],
   },
   protectDesc: {
     fontSize: 12,
@@ -496,11 +536,29 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: colors.textSecondary,
   },
-  protectFooterValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.primary,
-    fontVariant: ['tabular-nums'],
+  /** 保护卡槽位:实心=当前持有,空心=空缺 */
+  slots: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  slot: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slotFilled: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  /** 日历中被保护卡抵消的缺勤日:底部小盾牌 */
+  protectMark: {
+    position: 'absolute',
+    bottom: 1,
   },
   pressed: {
     opacity: 0.6,
