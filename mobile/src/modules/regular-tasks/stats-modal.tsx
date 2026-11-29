@@ -29,7 +29,6 @@ const BATTERY_GOLD = '#F9E373';
 interface DayInfo {
   day: number;
   key: string;
-  isToday: boolean;
   /** 有任意学习进度:日历上连成紫色条 */
   studied: boolean;
   completed: boolean;
@@ -77,10 +76,6 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
     return {
       day,
       key,
-      isToday:
-        date.getFullYear() === today.getFullYear() &&
-        date.getMonth() === today.getMonth() &&
-        date.getDate() === today.getDate(),
       studied: hasAnyProgress(plan, key),
       completed: isDayCompleted(plan, key),
       inPlan,
@@ -190,14 +185,14 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
               <View style={styles.grid}>
                 {infos.map((info, index) => {
                   if (!info) return <View key={`blank-${index}`} style={styles.cell} />;
-                  // 同一周内相邻的学习日/保护日连成一条打卡带;今天用圆球展示,不参与连接
+                  // 同一周内相邻的学习日/保护日连成一条打卡带;今天和普通日子一样,完成后直接连进去
                   const prev = index % 7 > 0 ? infos[index - 1] : null;
                   const next = index % 7 < 6 ? infos[index + 1] : null;
-                  const protectedDay = info.protectedDay && !info.isToday;
-                  const barDay = (info.studied || protectedDay) && !info.isToday;
+                  const protectedDay = info.protectedDay;
+                  const barDay = info.studied || protectedDay;
                   // 相邻日子也有色块(已学习或被保护)时才相连
                   const connects = (day: DayInfo | null) =>
-                    Boolean(day && !day.isToday && (day.studied || day.protectedDay));
+                    Boolean(day && (day.studied || day.protectedDay));
                   const leftConnected = Boolean(barDay && connects(prev));
                   const rightConnected = Boolean(barDay && connects(next));
                   const outside = !info.inPlan;
@@ -224,23 +219,6 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
                               {info.day}
                             </Text>
                           </View>
-                        </View>
-                      ) : info.isToday ? (
-                        <View
-                          style={[
-                            styles.todayBall,
-                            info.completed ? styles.todayBallDone : styles.todayBallEmpty,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.dayText,
-                              styles.dayTextStrong,
-                              info.completed && styles.dayTextDone,
-                            ]}
-                          >
-                            {info.day}
-                          </Text>
                         </View>
                       ) : (
                         <View style={styles.dayInner}>
@@ -477,22 +455,6 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  /** 今天:独立圆球,不和前后打卡带相连;只有完成 / 未完成两种样式 */
-  todayBall: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  todayBallDone: {
-    backgroundColor: colors.primary,
-  },
-  todayBallEmpty: {
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
-    borderColor: colors.borderStrong,
   },
   dayText: {
     fontSize: 14,
