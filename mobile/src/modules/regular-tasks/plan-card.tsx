@@ -86,7 +86,6 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
           />
         </View>
         <Text style={styles.progressText}>{percent}%</Text>
-        <Ionicons name="chevron-forward" size={14} color={colors.primary} />
       </Pressable>
 
       {studyToday ? (
