@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
   timeAllDay: {
     fontSize: 13,
     fontWeight: '600',
-    color: colors.primary,
+    color: colors.textMuted,
   },
   body: {
     flex: 1,
