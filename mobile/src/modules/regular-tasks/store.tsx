@@ -11,6 +11,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { dateKeyOf } from '@/data/tasks';
+import { demoToday } from './demo';
 import { MAX_PROTECT_CARDS, normalizeProtection } from './plan';
 import type { RegularGroup, RegularPlan } from './types';
 
@@ -119,15 +120,18 @@ function parseStored(raw: string): StoredState | null {
   }
 }
 
-/** 预览开关:Web 端带 ?demo=streak10 时注入一份连续学习 10 天的示例计划 */
-function demoPreviewRequested(): boolean {
-  if (Platform.OS !== 'web') return false;
+/** 预览模式:Web 端 ?demo=streak10 / ?demo=dec10 注入不同的示例计划 */
+type DemoMode = 'streak10' | 'dec10';
+
+function demoMode(): DemoMode | null {
+  if (Platform.OS !== 'web') return null;
   try {
     const search =
       (globalThis as { location?: { search?: string } }).location?.search ?? '';
-    return new URLSearchParams(search).get('demo') === 'streak10';
+    const value = new URLSearchParams(search).get('demo');
+    return value === 'streak10' || value === 'dec10' ? value : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -161,6 +165,40 @@ function buildStreakDemoPlan(today: Date): RegularPlan {
     protectCards: 0,
     protectRewardStreak: 0,
     protectedDays: [],
+    createdAt: Date.now(),
+  };
+}
+
+/**
+ * 十二月测试数据(配合 ?demo=dec10,今天固定为 12 月 10 日):
+ * 12 月每天都打卡,唯独 12 月 4 日缺勤,由断电保护卡覆盖,日历上显示闪电标记。
+ */
+function buildDecemberDemoPlan(): RegularPlan {
+  const groups: RegularGroup[] = [
+    { id: 'group-1', label: '新学', dailyAmount: 1, unitsEach: 100 },
+    { id: 'group-2', label: '复习', dailyAmount: 2, unitsEach: 50 },
+  ];
+  const progress: Record<string, Record<string, number>> = {};
+  for (let day = 1; day <= 31; day += 1) {
+    if (day === 4) continue;
+    progress[dateKeyOf(new Date(2026, 11, day))] = { 'group-1': 1, 'group-2': 2 };
+  }
+  return {
+    id: 'demo-dec-10',
+    title: '十二月测试(预览)',
+    summary: '',
+    startDateKey: dateKeyOf(new Date(2026, 11, 1)),
+    durationDays: 31,
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    unitLabel: '词',
+    dailyTip: '',
+    dailyMinutes: 60,
+    groups,
+    progress,
+    // 已消耗 1 张保护卡覆盖 12 月 4 日,当前剩 1 张;连续 7 天奖励已领取过
+    protectCards: 1,
+    protectRewardStreak: 7,
+    protectedDays: [dateKeyOf(new Date(2026, 11, 4))],
     createdAt: Date.now(),
   };
 }
@@ -285,12 +323,14 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
       }
       if (cancelled) return;
       let initial: StoredState | null = raw ? parseStored(raw) : null;
-      // 预览:?demo=streak10 注入连续 10 天示例计划并选中
-      if (demoPreviewRequested()) {
-        const demo = buildStreakDemoPlan(new Date());
+      // 预览模式:替换掉旧演示计划,注入当前模式的示例并选中
+      const mode = demoMode();
+      if (mode) {
+        const demo =
+          mode === 'dec10' ? buildDecemberDemoPlan() : buildStreakDemoPlan(new Date());
         const base = initial ?? DEFAULT_STATE;
         initial = {
-          plans: [demo, ...base.plans.filter((plan) => plan.id !== demo.id)],
+          plans: [demo, ...base.plans.filter((plan) => !plan.id.startsWith('demo-'))],
           activePlanId: demo.id,
         };
       }
@@ -312,7 +352,7 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
   // 计划变化后归一化保护卡:补发 7 天奖励、对连续缺勤自动消耗
   useEffect(() => {
     if (!hydrated) return;
-    dispatch({ type: 'NORMALIZE', today: Date.now() });
+    dispatch({ type: 'NORMALIZE', today: (demoToday() ?? new Date()).getTime() });
   }, [hydrated, state.plans]);
 
   const setActivePlanId = useCallback((id: string) => {

@@ -5,6 +5,7 @@ import { AiSettingsModal } from '@/components/AiSettingsModal';
 import { dateKeyOf } from '@/data/tasks';
 import { colors, radius, shadow } from '@/theme';
 import { CreatePlanModal } from './create-plan-modal';
+import { currentDate } from './demo';
 import { PlanActionsModal } from './plan-actions-modal';
 import { PlanCard } from './plan-card';
 import { RenamePlanModal } from './rename-plan-modal';
@@ -28,7 +29,7 @@ export function RegularTasksScreen() {
     incrementGroup,
     completeDay,
   } = useRegularPlans();
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => currentDate());
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
@@ -37,7 +38,7 @@ export function RegularTasksScreen() {
 
   // 每分钟刷新一次:跨零点后今日任务与打卡状态自动切换
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000);
+    const timer = setInterval(() => setNow(currentDate()), 60_000);
     return () => clearInterval(timer);
   }, []);
 

@@ -220,11 +220,7 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
                       </View>
                       {info.protectedDay && !info.studied ? (
                         <View style={styles.protectMark} pointerEvents="none">
-                          <Ionicons
-                            name="shield-checkmark"
-                            size={9}
-                            color={colors.primary}
-                          />
+                          <Ionicons name="flash" size={10} color={colors.primary} />
                         </View>
                       ) : null}
                     </View>
@@ -237,7 +233,7 @@ export function StatsModal({ visible, plan, today, onClose }: Props) {
             <View style={styles.protectCard}>
               <View style={styles.protectTop}>
                 <View style={styles.protectIcon}>
-                  <Ionicons name="shield-checkmark" size={26} color={colors.primary} />
+                  <Ionicons name="flash" size={26} color={colors.primary} />
                 </View>
                 <View style={styles.protectText}>
                   <View style={styles.protectTitleRow}>

@@ -1,0 +1,22 @@
+import { Platform } from 'react-native';
+
+/**
+ * 测试预览:Web 端带 ?demo=dec10 时,把规律任务的「今天」固定为 2026-12-10,
+ * 便于查看 12 月打卡与断电保护卡的效果;其它演示模式使用真实日期。
+ */
+export function demoToday(): Date | null {
+  if (Platform.OS !== 'web') return null;
+  try {
+    const search =
+      (globalThis as { location?: { search?: string } }).location?.search ?? '';
+    if (new URLSearchParams(search).get('demo') !== 'dec10') return null;
+    return new Date(2026, 11, 10, 10, 0, 0);
+  } catch {
+    return null;
+  }
+}
+
+/** 规律任务使用的当前时间:测试模式返回固定演示日期,正常使用真实时间 */
+export function currentDate(): Date {
+  return demoToday() ?? new Date();
+}
