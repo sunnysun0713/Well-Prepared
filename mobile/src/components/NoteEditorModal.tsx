@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -9,7 +9,9 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -19,6 +21,8 @@ import { colors, radius, shadow } from '@/theme';
 const ACCENT = colors.primary;
 /** 备注最大长度,与卡片上的备注限制保持一致 */
 export const NOTE_MAX_LENGTH = 100;
+/** 文字页与来源页统一的内容高度,切换时弹窗不会一大一小 */
+const PANEL_HEIGHT = 280;
 
 type EditorTab = 'note' | 'source';
 
@@ -36,7 +40,7 @@ interface Props {
 /**
  * 备注编辑弹窗:点「备注」旁的文档图标打开。
  * 标题右边是「文字 / 来源」左右切换:
- * 文字页编辑备注,来源页查看、翻看和添加任务来源图片。
+ * 文字页编辑备注,来源页横向滑动查看、移除和添加任务来源图片。
  */
 export function NoteEditorModal({
   visible,
@@ -46,6 +50,10 @@ export function NoteEditorModal({
   onClose,
   onSave,
 }: Props) {
+  const { width: windowWidth } = useWindowDimensions();
+  // 字体与字号保持原样,只把弹窗排版加宽;小屏时留出左右边距
+  const cardWidth = Math.min(400, Math.max(280, windowWidth - 48));
+  const contentWidth = Math.max(220, cardWidth - 40);
   const [prevVisible, setPrevVisible] = useState(visible);
   const [draft, setDraft] = useState(value);
   const [draftImages, setDraftImages] = useState(images);
@@ -54,6 +62,12 @@ export function NoteEditorModal({
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState('');
   const [tab, setTab] = useState<EditorTab>('note');
+  // 来源分页的实际尺寸:宽度用于分页对齐,高度用于每页图片铺满
+  const [pagerSize, setPagerSize] = useState(() => ({
+    width: contentWidth,
+    height: 180,
+  }));
+  const pagerRef = useRef<ScrollViewInstance | null>(null);
 
   // 打开弹窗时带入当前备注与来源,并回到文字页(渲染期间派生,避免 effect 内 setState)
   if (visible !== prevVisible) {
@@ -84,6 +98,16 @@ export function NoteEditorModal({
     onClose();
   };
 
+  /** 滚到指定来源图;等一帧让新增/删除后的内容先渲染 */
+  const scrollToImage = (index: number) => {
+    setTimeout(() => {
+      pagerRef.current?.scrollTo({
+        x: index * pagerSize.width,
+        animated: false,
+      });
+    }, 0);
+  };
+
   /** 从相册选择图片,压缩后追加到来源列表 */
   const addImages = async () => {
     if (adding) return;
@@ -109,6 +133,7 @@ export function NoteEditorModal({
       const startIndex = draftImages.length;
       setDraftImages([...draftImages, ...appended]);
       setImageIndex(startIndex);
+      scrollToImage(startIndex);
     } finally {
       setAdding(false);
     }
@@ -117,11 +142,18 @@ export function NoteEditorModal({
   /** 移除当前查看的来源图片 */
   const removeCurrent = () => {
     const next = draftImages.filter((_, index) => index !== imageIndex);
+    const nextIndex = Math.min(imageIndex, Math.max(next.length - 1, 0));
     setDraftImages(next);
-    setImageIndex(Math.min(imageIndex, Math.max(next.length - 1, 0)));
+    setImageIndex(nextIndex);
+    scrollToImage(nextIndex);
   };
 
-  const currentImage = draftImages[Math.min(imageIndex, draftImages.length - 1)];
+  /** 切到来源页时从第一张开始;横向滑动由分页容器自身处理 */
+  const openSourceTab = () => {
+    setTab('source');
+    setImageIndex(0);
+    scrollToImage(0);
+  };
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -129,7 +161,7 @@ export function NoteEditorModal({
         <View style={styles.backdrop}>
           {/* 遮罩是卡片的兄弟层,拖动输入框选择文字时不会误触关闭 */}
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-          <View style={styles.card}>
+          <View style={[styles.card, { width: cardWidth }]}>
             <View style={styles.header}>
               <Text style={styles.title}>备注</Text>
               <View style={styles.tabs} accessibilityRole="tablist">
@@ -144,7 +176,7 @@ export function NoteEditorModal({
                   </Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => setTab('source')}
+                  onPress={openSourceTab}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: tab === 'source' }}
                   style={[styles.tab, tab === 'source' && styles.tabActive]}
@@ -163,7 +195,7 @@ export function NoteEditorModal({
               showsVerticalScrollIndicator={false}
             >
               {tab === 'note' ? (
-                <>
+                <View style={styles.notePanel}>
                   <TextInput
                     value={draft}
                     onChangeText={setDraft}
@@ -178,7 +210,7 @@ export function NoteEditorModal({
                   <Text style={styles.counter}>
                     {draft.length} / {NOTE_MAX_LENGTH}
                   </Text>
-                </>
+                </View>
               ) : (
                 <View style={styles.sourceTab}>
                   <View style={styles.sourceHeader}>
@@ -190,60 +222,69 @@ export function NoteEditorModal({
                     ) : null}
                   </View>
 
-                  {draftImages.length > 0 && currentImage ? (
-                    <>
-                      <View style={styles.sourceViewer}>
-                        <Pressable
-                          onPress={() => setImageIndex((index) => Math.max(0, index - 1))}
-                          disabled={imageIndex <= 0}
-                          hitSlop={4}
-                          accessibilityRole="button"
-                          accessibilityLabel="上一张来源图片"
-                          style={({ pressed }) => [
-                            styles.pageButton,
-                            imageIndex <= 0 && styles.pageButtonDisabled,
-                            pressed && imageIndex > 0 && styles.pressed,
-                          ]}
+                  {draftImages.length > 0 ? (
+                    <ScrollView
+                      ref={pagerRef}
+                      horizontal
+                      pagingEnabled
+                      snapToInterval={pagerSize.width}
+                      decelerationRate="fast"
+                      disableIntervalMomentum
+                      showsHorizontalScrollIndicator={false}
+                      scrollEventThrottle={16}
+                      accessibilityLabel="来源图片"
+                      onLayout={(event) => {
+                        const { width, height } = event.nativeEvent.layout;
+                        if (
+                          width > 0 &&
+                          height > 0 &&
+                          (Math.abs(width - pagerSize.width) > 0.5 ||
+                            Math.abs(height - pagerSize.height) > 0.5)
+                        ) {
+                          setPagerSize({ width, height });
+                        }
+                      }}
+                      onScroll={(event) => {
+                        if (pagerSize.width <= 0) return;
+                        const nextIndex = Math.round(
+                          event.nativeEvent.contentOffset.x / pagerSize.width,
+                        );
+                        setImageIndex((current) => {
+                          const clamped = Math.min(
+                            Math.max(nextIndex, 0),
+                            Math.max(draftImages.length - 1, 0),
+                          );
+                          return clamped === current ? current : clamped;
+                        });
+                      }}
+                      style={styles.sourcePager}
+                    >
+                      {draftImages.map((uri, index) => (
+                        <View
+                          key={`${index}-${uri.slice(0, 32)}`}
+                          style={{ width: pagerSize.width, height: pagerSize.height }}
                         >
-                          <Ionicons
-                            name="chevron-back"
-                            size={18}
-                            color={imageIndex <= 0 ? colors.borderStrong : colors.textSecondary}
+                          <Image
+                            source={{ uri }}
+                            style={styles.sourceImage}
+                            resizeMode="contain"
                           />
-                        </Pressable>
-                        <Image
-                          source={{ uri: currentImage }}
-                          style={styles.sourceImage}
-                          resizeMode="contain"
-                        />
-                        <Pressable
-                          onPress={() =>
-                            setImageIndex((index) =>
-                              Math.min(draftImages.length - 1, index + 1),
-                            )
-                          }
-                          disabled={imageIndex >= draftImages.length - 1}
-                          hitSlop={4}
-                          accessibilityRole="button"
-                          accessibilityLabel="下一张来源图片"
-                          style={({ pressed }) => [
-                            styles.pageButton,
-                            imageIndex >= draftImages.length - 1 && styles.pageButtonDisabled,
-                            pressed && imageIndex < draftImages.length - 1 && styles.pressed,
-                          ]}
-                        >
-                          <Ionicons
-                            name="chevron-forward"
-                            size={18}
-                            color={
-                              imageIndex >= draftImages.length - 1
-                                ? colors.borderStrong
-                                : colors.textSecondary
-                            }
-                          />
-                        </Pressable>
-                      </View>
-                      <View style={styles.sourceMeta}>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  ) : (
+                    <View style={styles.sourceEmptyWrap}>
+                      <Ionicons name="images-outline" size={26} color={colors.textMuted} />
+                      <Text style={styles.sourceEmptyTitle}>没有</Text>
+                      <Text style={styles.sourceEmptyHint}>
+                        图片导入的任务会自动保留原图,也可以手动添加
+                      </Text>
+                    </View>
+                  )}
+
+                  <View style={styles.sourceMeta}>
+                    {draftImages.length > 0 ? (
+                      <>
                         <Text style={styles.sourceCounter}>
                           {imageIndex + 1} / {draftImages.length}
                         </Text>
@@ -255,17 +296,11 @@ export function NoteEditorModal({
                         >
                           <Text style={styles.sourceRemove}>移除这张</Text>
                         </Pressable>
-                      </View>
-                    </>
-                  ) : (
-                    <View style={styles.sourceEmptyWrap}>
-                      <Ionicons name="images-outline" size={26} color={colors.textMuted} />
-                      <Text style={styles.sourceEmptyTitle}>没有</Text>
-                      <Text style={styles.sourceEmptyHint}>
-                        图片导入的任务会自动保留原图,也可以手动添加
-                      </Text>
-                    </View>
-                  )}
+                      </>
+                    ) : (
+                      <Text style={styles.sourceCounter}>—</Text>
+                    )}
+                  </View>
 
                   <Pressable
                     onPress={addImages}
@@ -321,7 +356,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   card: {
-    width: 320,
     maxHeight: '92%',
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
@@ -376,8 +410,12 @@ const styles = StyleSheet.create({
   bodyContent: {
     paddingBottom: 2,
   },
+  /** 文字页:输入框随统一高度伸展,切换来源页时弹窗尺寸不变 */
+  notePanel: {
+    height: PANEL_HEIGHT,
+  },
   input: {
-    height: 150,
+    flex: 1,
     borderWidth: 1,
     borderColor: '#E5E7EB',
     borderRadius: 8,
@@ -394,13 +432,16 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     marginTop: 6,
   },
+  /** 来源页:与文字页同高;图片区占剩余空间 */
   sourceTab: {
+    height: PANEL_HEIGHT,
     gap: 8,
   },
   sourceHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 18,
   },
   sourceLabel: {
     fontSize: 13,
@@ -411,32 +452,21 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.textMuted,
   },
-  sourceViewer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  pageButton: {
-    width: 28,
-    height: 160,
+  sourcePager: {
+    flex: 1,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pageButtonDisabled: {
-    opacity: 0.45,
+    overflow: 'hidden',
   },
   sourceImage: {
-    flex: 1,
-    height: 160,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceMuted,
+    width: '100%',
+    height: '100%',
   },
   sourceMeta: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 18,
   },
   sourceCounter: {
     fontSize: 11,
@@ -449,10 +479,10 @@ const styles = StyleSheet.create({
     color: colors.danger,
   },
   sourceEmptyWrap: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 28,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
   },
