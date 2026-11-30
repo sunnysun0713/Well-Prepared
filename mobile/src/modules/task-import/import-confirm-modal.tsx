@@ -92,6 +92,7 @@ export function ImportConfirmModal({ visible, tasks, plan, onClose, onImport }: 
             : undefined,
       }}
       lockKind
+      initialSourceUri={current.sourceImageUri}
       progressText={
         current.endDateKey
           ? `第 ${index + 1} / ${tasks.length} 条`

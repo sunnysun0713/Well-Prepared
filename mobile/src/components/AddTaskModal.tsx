@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -14,6 +14,12 @@ import { reminderLabel } from '@/data/reminder-options';
 import { DEFAULT_REMINDER_SOUND } from '@/data/reminder-sounds';
 import { dateKeyOf, parseDateKey, type Task } from '@/data/tasks';
 import { useTasks } from '@/data/tasks-context';
+import {
+  getTaskSource,
+  setTaskSource,
+  sourceImageDataUri,
+  type TaskSourceOrigin,
+} from '@/data/task-sources';
 import {
   ensureExactAlarmPermission,
   ensureNotificationPermission,
@@ -72,6 +78,8 @@ interface Props {
   onSubmit?: (task: Task, startDate: Date) => void;
   /** 导入模式:跳过当前条目 */
   onSkip?: () => void;
+  /** 导入模式:任务来自的原始图片 uri(用于来源留痕) */
+  initialSourceUri?: string;
   onClose: () => void;
 }
 
@@ -86,6 +94,7 @@ export function AddTaskModal({
   submitLabel,
   onSubmit,
   onSkip,
+  initialSourceUri,
   onClose,
 }: Props) {
   const { addTask, updateTask, deleteTask, getTaskDateKey } = useTasks();
@@ -97,6 +106,11 @@ export function AddTaskModal({
   const [note, setNote] = useState(source?.note ?? '');
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteFocused, setNoteFocused] = useState(false);
+  // 来源图片:编辑任务时从本地来源存档读取,新增任务时从来源窗口添加
+  const [sourceImages, setSourceImages] = useState<string[]>([]);
+  const [sourceOrigin, setSourceOrigin] = useState<TaskSourceOrigin>('manual');
+  // 编辑任务的来源是异步读取的;读取完成前保存不会清空已有来源
+  const [sourceLoaded, setSourceLoaded] = useState(true);
   const [startTime, setStartTime] = useState(source?.startTime ?? '09:00');
   const [endTime, setEndTime] = useState(source?.endTime ?? '09:30');
   // 无时间任务:只挂日期不排提醒;编辑旧任务时按当前值回显
@@ -161,10 +175,46 @@ export function AddTaskModal({
       setNoteOpen(false);
       setTitleFocused(false);
       setNoteFocused(false);
+      setSourceImages([]);
+      setSourceOrigin(initialSourceUri ? 'import' : 'manual');
+      // 编辑任务:来源稍后异步读取;新增任务没有历史来源,可直接保存
+      setSourceLoaded(!editTask);
       setError('');
       setConfirmDelete(false);
     }
   }
+
+  const editTaskId = editTask?.id;
+
+  // 编辑任务:读取已留存的来源图片
+  useEffect(() => {
+    if (!visible || !editTaskId) return;
+    let cancelled = false;
+    void getTaskSource(editTaskId).then((saved) => {
+      if (cancelled) return;
+      if (saved) {
+        setSourceImages(saved.images);
+        setSourceOrigin(saved.origin);
+      }
+      setSourceLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, editTaskId]);
+
+  // 图片导入的新任务:把原始图片压缩后加入来源列表
+  useEffect(() => {
+    if (!visible || editTaskId || !initialSourceUri) return;
+    let cancelled = false;
+    void sourceImageDataUri(initialSourceUri).then((dataUri) => {
+      if (cancelled || !dataUri) return;
+      setSourceImages((prev) => (prev.includes(dataUri) ? prev : [...prev, dataUri]));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, editTaskId, initialSourceUri]);
 
   /** 切换到跨多天时保证结束日期不早于开始日期 */
   const selectKind = (next: 'short' | 'span') => {
@@ -260,6 +310,9 @@ export function AddTaskModal({
       // 导入模式:交给调用方写入任务,弹窗由调用方负责切换到下一条
       const startDate = startDateOf();
       const task: Task = { id: `${dateKeyOf(startDate)}-t${Date.now()}`, ...fields };
+      if (sourceImages.length > 0) {
+        void setTaskSource(task.id, sourceImages, sourceOrigin);
+      }
       onSubmit(task, startDate);
       return;
     }
@@ -270,11 +323,18 @@ export function AddTaskModal({
         fields,
         kind === 'span' ? startDateKey : singleDateKey,
       );
+      // 来源尚未读取完成时跳过,避免把已有来源误清空
+      if (sourceLoaded) {
+        void setTaskSource(editTask.id, sourceImages, sourceOrigin);
+      }
     } else {
       const startDate = startDateOf();
       // 任务 id 用开始日期键生成,跨多天任务也落在开始日期分组
       const task: Task = { id: `${dateKeyOf(startDate)}-t${Date.now()}`, ...fields };
       addTask(startDate, task);
+      if (sourceImages.length > 0) {
+        void setTaskSource(task.id, sourceImages, sourceOrigin);
+      }
     }
     onClose();
   };
@@ -511,8 +571,13 @@ export function AddTaskModal({
       <NoteEditorModal
         visible={noteOpen}
         value={note}
+        images={sourceImages}
+        origin={sourceOrigin}
         onClose={() => setNoteOpen(false)}
-        onSave={setNote}
+        onSave={(nextNote, nextImages) => {
+          setNote(nextNote);
+          setSourceImages(nextImages);
+        }}
       />
 
       <DateRangeModal

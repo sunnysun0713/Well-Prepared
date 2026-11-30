@@ -14,6 +14,7 @@ export function draftsOf(tasks: ExtractedTask[], today: Date): ImportDraft[] {
     startText: t.startTime,
     endText: t.endTime,
     note: t.note ?? '',
+    sourceImageUri: t.sourceImageUri,
   }));
 }
 
@@ -33,8 +34,8 @@ export function buildImportTasks(
   items: ImportDraft[],
   today: Date,
   reminders?: ImportReminderOptions,
-): { date: Date; task: Task }[] {
-  const out: { date: Date; task: Task }[] = [];
+): { date: Date; task: Task; sourceImageUri?: string }[] {
+  const out: { date: Date; task: Task; sourceImageUri?: string }[] = [];
   items.forEach((it, index) => {
     if (!it.selected) return;
     const title = it.title.trim();
@@ -82,16 +83,19 @@ export function buildImportTasks(
         smsRemindAdvanceMinutes: smsMinutes,
         smsRemindSound: smsMinutes != null ? reminders?.smsRemindSound : undefined,
       },
+      sourceImageUri: it.sourceImageUri,
     });
   });
   return out;
 }
 
-/** 导入结果:写入条数与首条任务日期键(供成功提示点击跳转) */
+/** 导入结果:写入条数、首条任务日期键,以及实际写入的任务(用于补存来源) */
 export interface CommitImportResult {
   count: number;
   /** 首条写入任务的日期键;没有写入时为空串 */
   firstDateKey: string;
+  /** 实际写入的任务与来源图片 uri */
+  tasks: { task: Task; sourceImageUri?: string }[];
 }
 
 /** 归一化并写入任务数据层,返回写入条数与首条任务日期 */
@@ -105,5 +109,6 @@ export function commitImport(
   return {
     count: built.length,
     firstDateKey: built[0] ? dateKeyOf(built[0].date) : '',
+    tasks: built.map(({ task, sourceImageUri }) => ({ task, sourceImageUri })),
   };
 }

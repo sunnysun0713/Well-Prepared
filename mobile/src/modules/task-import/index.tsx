@@ -21,6 +21,7 @@ import type { ExtractedTask } from '@/ai/types';
 import { AiSettingsModal } from '@/components/AiSettingsModal';
 import { ChipButton } from '@/components/ChipButton';
 import { DEFAULT_REMINDER_SOUND } from '@/data/reminder-sounds';
+import { attachImportedSource } from '@/data/task-sources';
 import { useTasks } from '@/data/tasks-context';
 import { useModuleNav } from '@/modules/navigation';
 import { colors, radius, shadow } from '@/theme';
@@ -301,6 +302,10 @@ export function TaskImportScreen() {
           smsRemindAdvanceMinutes: activePlan.smsRemindMinutes,
           smsRemindSound: activePlan.smsRemindSound,
         });
+        // 来源留痕:把每条任务对应的原始图片压缩后挂到任务上(失败不阻塞导入)
+        for (const { task, sourceImageUri } of committed.tasks) {
+          if (sourceImageUri) void attachImportedSource(task.id, sourceImageUri);
+        }
         if (committed.count > 0) {
           setLastImport({ count: committed.count, dateKey: committed.firstDateKey });
         }

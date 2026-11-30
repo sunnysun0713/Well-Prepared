@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BatchSelectionBar } from '@/components/BatchSelectionBar';
 import { useTasks } from '@/data/tasks-context';
 import { parseDateKey } from '@/data/tasks';
 import { useModuleNav } from '@/modules/navigation';
@@ -22,7 +23,9 @@ export function CalendarScreen() {
   // 进入模块时默认选中今天,直接展示当天任务
   const [selected, setSelected] = useState<Date | null>(() => new Date());
   const [pickerOpen, setPickerOpen] = useState(false);
-  const { getTasks } = useTasks();
+  // 多选模式:null 表示未进入,Set 表示已选任务 id
+  const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
+  const { getTasks, deleteTasks } = useTasks();
   const { navVersion, peekNavTarget, clearNavTarget } = useModuleNav();
 
   // 跨模块跳转:渲染期切换月份视图并选中目标日期,提交后清除目标
@@ -81,6 +84,7 @@ export function CalendarScreen() {
   /** 回到今天:视图切回本月并选中今天 */
   const goToday = () => {
     const now = new Date();
+    setSelectedIds(null);
     setViewYear(now.getFullYear());
     setViewMonth(now.getMonth());
     setSelected(now);
@@ -88,6 +92,7 @@ export function CalendarScreen() {
 
   /** 跳转到指定日期:同步月份视图并选中该日 */
   const jumpToDate = (date: Date) => {
+    setSelectedIds(null);
     setViewYear(date.getFullYear());
     setViewMonth(date.getMonth());
     setSelected(date);
@@ -99,14 +104,43 @@ export function CalendarScreen() {
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate();
 
-  /** 点击日期:选中;再次点击同一日期取消选中 */
+  /** 点击日期:选中;再次点击同一日期取消选中;切日退出多选 */
   const handleSelectDay = (day: number) => {
     const picked = new Date(viewYear, viewMonth, day);
+    setSelectedIds(null);
     if (selected && isSameDay(selected, picked)) {
       setSelected(null);
     } else {
       setSelected(picked);
     }
+  };
+
+  // 当前选中日期的任务:多选全选/计数用
+  const selectedTasks = useMemo(
+    () => (selected ? getTasks(selected) : []),
+    [selected, getTasks],
+  );
+
+  /** 长按任务:进入多选并选中当前任务 */
+  const enterSelection = (id: string) => {
+    setSelectedIds(new Set([id]));
+  };
+
+  /** 多选模式下点按卡片:切换选中;取消最后一个后自动退出 */
+  const toggleSelection = (id: string) => {
+    setSelectedIds((prev) => {
+      if (!prev) return prev;
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next.size > 0 ? next : null;
+    });
+  };
+
+  const deleteSelected = () => {
+    if (!selectedIds) return;
+    deleteTasks([...selectedIds]);
+    setSelectedIds(null);
   };
 
   /** 某年某月的天数:JS Date 自动处理大小月与闰年 */
@@ -127,7 +161,10 @@ export function CalendarScreen() {
 
   return (
     <View style={styles.root}>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.container, selectedIds ? styles.containerSelecting : null]}
+      >
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text style={styles.todayLabel}>今天</Text>
@@ -188,7 +225,16 @@ export function CalendarScreen() {
           onSelectDay={handleSelectDay}
         />
 
-        {selected && <DayTasksPanel date={selected} onJumpToDate={jumpToDate} />}
+        {selected && (
+          <DayTasksPanel
+            date={selected}
+            onJumpToDate={jumpToDate}
+            selectionMode={selectedIds !== null}
+            selectedIds={selectedIds}
+            onLongPressTask={enterSelection}
+            onToggleSelectTask={toggleSelection}
+          />
+        )}
 
         <WheelPickerModal
           visible={pickerOpen}
@@ -201,6 +247,7 @@ export function CalendarScreen() {
           dayValue={todayDayIndex}
           onConfirm={(yearIdx, monthIdx, dayIdx) => {
             const y = firstYear + yearIdx;
+            setSelectedIds(null);
             setViewYear(y);
             setViewMonth(monthIdx);
             setSelected(new Date(y, monthIdx, dayIdx + 1));
@@ -209,6 +256,29 @@ export function CalendarScreen() {
           onCancel={() => setPickerOpen(false)}
         />
       </ScrollView>
+
+      {selectedIds ? (
+        <BatchSelectionBar
+          count={selectedIds.size}
+          total={selectedTasks.length}
+          allSelected={
+            selectedTasks.length > 0 &&
+            selectedTasks.every((task) => selectedIds.has(task.id))
+          }
+          onToggleSelectAll={() => {
+            if (
+              selectedTasks.length > 0 &&
+              selectedTasks.every((task) => selectedIds.has(task.id))
+            ) {
+              setSelectedIds(null);
+            } else {
+              setSelectedIds(new Set(selectedTasks.map((task) => task.id)));
+            }
+          }}
+          onDelete={deleteSelected}
+          onCancel={() => setSelectedIds(null)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -224,6 +294,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 32,
+  },
+  /** 多选时给底部操作条留出空间,最后一条任务可以滚到操作条上方 */
+  containerSelecting: {
+    paddingBottom: 120,
   },
   header: {
     flexDirection: 'row',

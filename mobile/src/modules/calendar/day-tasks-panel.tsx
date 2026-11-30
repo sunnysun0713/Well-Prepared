@@ -15,10 +15,25 @@ interface Props {
   date: Date;
   /** 跳转到其他日期(长时任务开始/结束日快捷入口) */
   onJumpToDate?: (date: Date) => void;
+  /** 多选模式:整卡点击切换选中,隐藏新增入口 */
+  selectionMode?: boolean;
+  /** 多选模式下已选任务 id */
+  selectedIds?: Set<string> | null;
+  /** 长按任务进入多选 */
+  onLongPressTask?: (id: string) => void;
+  /** 多选模式下点按任务切换选中 */
+  onToggleSelectTask?: (id: string) => void;
 }
 
 /** 选中日期下方的「当日代办事项」面板:展示每日任务模块中该日期的任务 */
-export function DayTasksPanel({ date, onJumpToDate }: Props) {
+export function DayTasksPanel({
+  date,
+  onJumpToDate,
+  selectionMode = false,
+  selectedIds,
+  onLongPressTask,
+  onToggleSelectTask,
+}: Props) {
   const { getTasks, getSpanTasks } = useTasks();
   const [addOpen, setAddOpen] = useState(false);
   const [spanOpen, setSpanOpen] = useState(false);
@@ -53,16 +68,18 @@ export function DayTasksPanel({ date, onJumpToDate }: Props) {
             onPress={() => setSpanOpen((open) => !open)}
           />
         </View>
-        <Pressable
-          onPress={() => setAddOpen(true)}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="新增任务"
-          style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
-        >
-          <Ionicons name="add" size={16} color={colors.onPrimary} />
-          <Text style={styles.addButtonText}>新增</Text>
-        </Pressable>
+        {selectionMode ? null : (
+          <Pressable
+            onPress={() => setAddOpen(true)}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="新增任务"
+            style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
+          >
+            <Ionicons name="add" size={16} color={colors.onPrimary} />
+            <Text style={styles.addButtonText}>新增</Text>
+          </Pressable>
+        )}
       </View>
       {spanOpen ? (
         <SpanRemainingPanel tasks={spanTasks} onPressTask={setEditingSpan} />
@@ -82,6 +99,12 @@ export function DayTasksPanel({ date, onJumpToDate }: Props) {
               past={isToday && t.endTime !== '' && t.endTime < nowHM}
               timeConflict={conflictIds.has(t.id)}
               onJumpToDate={onJumpToDate}
+              onLongPress={onLongPressTask ? () => onLongPressTask(t.id) : undefined}
+              selectionMode={selectionMode}
+              selected={selectedIds?.has(t.id) ?? false}
+              onToggleSelect={
+                onToggleSelectTask ? () => onToggleSelectTask(t.id) : undefined
+              }
             />
           ))}
         </View>

@@ -12,6 +12,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { cancelAllTaskReminders, cancelTaskReminder, syncTaskReminder } from '@/notifications';
 import { pullState, pushState, syncEnabled } from './sync';
+import { deleteTaskSources } from './task-sources';
 import { buildInitialTasks, buildSpanMarkers, dateKeyOf, isSpanTask, migrateSpanMarkers, type Task, type TasksState } from './tasks';
 
 /** 本地存档键;数据结构变化时改版本号,避免读到旧格式 */
@@ -23,7 +24,7 @@ type Action =
   | { type: 'REPLACE'; state: TasksState }
   | { type: 'ADD_TASK'; dateKey: string; task: Task }
   | { type: 'UPDATE_TASK'; id: string; patch: Partial<Omit<Task, 'id'>>; moveToDateKey?: string }
-  | { type: 'DELETE_TASK'; id: string };
+  | { type: 'DELETE_TASKS'; ids: string[] };
 
 /** 移除长时任务派生出的开始 / 结束短时任务 */
 function withoutMarkers(state: TasksState, parentId: string): TasksState {
@@ -42,6 +43,25 @@ function withMarkers(state: TasksState, span: Task): TasksState {
     next[dateKey] = [...(next[dateKey] ?? []), task];
   }
   return next;
+}
+
+/**
+ * 批量删除时要移除的任务 id。
+ * 长时任务连同派生的开始 / 结束任务整组删除;选中派生任务时也回到所属长时任务。
+ */
+function taskRemovalIds(state: TasksState, ids: string[]): Set<string> {
+  const allTasks = Object.values(state).flat();
+  const removeIds = new Set<string>();
+  for (const id of ids) {
+    const target = allTasks.find((task) => task.id === id);
+    const rootId = target?.parentId ?? id;
+    removeIds.add(id);
+    removeIds.add(rootId);
+    for (const task of allTasks) {
+      if (task.parentId === rootId) removeIds.add(task.id);
+    }
+  }
+  return removeIds;
 }
 
 function reducer(state: TasksState, action: Action): TasksState {
@@ -85,15 +105,9 @@ function reducer(state: TasksState, action: Action): TasksState {
       if (isSpanTask(updated)) next = withMarkers(next, updated);
       return next;
     }
-    case 'DELETE_TASK': {
+    case 'DELETE_TASKS': {
       // 删除长时任务或它派生的任一开始/结束任务时,整组(长时任务 + 起止两条)一起删除
-      const allTasks = Object.values(state).flat();
-      const target = allTasks.find((task) => task.id === action.id);
-      const rootId = target?.parentId ?? action.id;
-      const removeIds = new Set<string>([action.id, rootId]);
-      for (const task of allTasks) {
-        if (task.id === rootId || task.parentId === rootId) removeIds.add(task.id);
-      }
+      const removeIds = taskRemovalIds(state, action.ids);
       // 删除后为空的日期键一并移除,保持存档整洁
       return Object.fromEntries(
         Object.entries(state)
@@ -122,6 +136,8 @@ interface TasksContextValue {
   updateTask: (id: string, patch: Partial<Omit<Task, 'id'>>, moveToDateKey?: string) => void;
   /** 按任务 id 删除 */
   deleteTask: (id: string) => void;
+  /** 批量删除;长时任务与派生的开始/结束任务整组删除 */
+  deleteTasks: (ids: string[]) => void;
 }
 
 const TasksContext = createContext<TasksContextValue | null>(null);
@@ -342,26 +358,43 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     [state],
   );
 
-  const deleteTask = useCallback(
-    (id: string) => {
+  const deleteTasks = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
       // 取消整组任务的提醒:长时任务自身 + 派生的开始 / 结束任务
-      const allTasks = Object.values(state).flat();
-      const target = allTasks.find((task) => task.id === id);
-      const rootId = target?.parentId ?? id;
-      for (const task of allTasks) {
-        if (task.id === id || task.id === rootId || task.parentId === rootId) {
-          void cancelTaskReminder(task.id);
-        }
-      }
-      dispatch({ type: 'DELETE_TASK', id });
+      const removeIds = taskRemovalIds(state, ids);
+      for (const id of removeIds) void cancelTaskReminder(id);
+      dispatch({ type: 'DELETE_TASKS', ids });
       setUpdatedAt(Date.now());
+      // 任务删除后,它的来源截图也一并清理
+      void deleteTaskSources([...removeIds]);
     },
     [state],
   );
 
+  const deleteTask = useCallback((id: string) => deleteTasks([id]), [deleteTasks]);
+
   const value = useMemo(
-    () => ({ getTasks, getSpanTasks, getTaskById, getTaskDateKey, addTask, updateTask, deleteTask }),
-    [getTasks, getSpanTasks, getTaskById, getTaskDateKey, addTask, updateTask, deleteTask],
+    () => ({
+      getTasks,
+      getSpanTasks,
+      getTaskById,
+      getTaskDateKey,
+      addTask,
+      updateTask,
+      deleteTask,
+      deleteTasks,
+    }),
+    [
+      getTasks,
+      getSpanTasks,
+      getTaskById,
+      getTaskDateKey,
+      addTask,
+      updateTask,
+      deleteTask,
+      deleteTasks,
+    ],
   );
 
   return <TasksContext.Provider value={value}>{children}</TasksContext.Provider>;

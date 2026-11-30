@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { parseDateKey, type Task } from '@/data/tasks';
@@ -15,13 +15,50 @@ interface Props {
   timeConflict?: boolean;
   /** 跳转到指定日期(派生任务的开始↔结束快捷入口) */
   onJumpToDate?: (date: Date) => void;
+  /** 多选模式:整卡点击切换选中,隐藏右侧操作 */
+  selectionMode?: boolean;
+  /** 多选模式下是否已选中 */
+  selected?: boolean;
+  /** 长按任务卡进入多选 */
+  onLongPress?: () => void;
+  /** 多选模式下点击任务卡切换选中 */
+  onToggleSelect?: () => void;
 }
 
 /** 任务卡片:左侧时间列(点按改时间)+ 标题/备注 + 提醒标记 + 跳转/设置/收藏 */
-export function TaskCard({ task, past, timeConflict, onJumpToDate }: Props) {
+export function TaskCard({
+  task,
+  past,
+  timeConflict,
+  onJumpToDate,
+  selectionMode = false,
+  selected = false,
+  onLongPress,
+  onToggleSelect,
+}: Props) {
   const { updateTask, getTaskById } = useTasks();
   const [addOpen, setAddOpen] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
+  // 长按后松手可能再触发一次 onPress,用标记吞掉这次点击
+  const longPressRef = useRef(false);
+
+  const handleLongPress = () => {
+    if (!onLongPress || longPressRef.current) return;
+    longPressRef.current = true;
+    onLongPress();
+    // 若系统没有补发 onPress,超时后自动复位,避免下一次点击被误吞
+    setTimeout(() => {
+      longPressRef.current = false;
+    }, 700);
+  };
+
+  const runAction = (action: () => void) => {
+    if (longPressRef.current) {
+      longPressRef.current = false;
+      return;
+    }
+    action();
+  };
   const hasTime = Boolean(task.startTime || task.endTime);
   const hasAlarm = task.remindAdvanceMinutes != null;
   const hasSms = task.smsRemindAdvanceMinutes != null;
@@ -40,9 +77,24 @@ export function TaskCard({ task, past, timeConflict, onJumpToDate }: Props) {
       : null;
 
   return (
-    <View style={[styles.card, task.favorite && styles.cardFavorite, past && styles.past]}>
+    <Pressable
+      onLongPress={handleLongPress}
+      delayLongPress={400}
+      style={({ pressed }) => [
+        styles.card,
+        task.favorite && styles.cardFavorite,
+        past && styles.past,
+        selectionMode && selected && styles.cardSelected,
+        pressed && !selectionMode && styles.cardPressed,
+      ]}
+    >
       <Pressable
-        onPress={() => (derived ? setAddOpen(true) : setTimeOpen(true))}
+        onPress={() =>
+          runAction(() => (derived ? setAddOpen(true) : setTimeOpen(true)))
+        }
+        onLongPress={handleLongPress}
+        delayLongPress={400}
+        disabled={selectionMode}
         hitSlop={6}
         accessibilityRole="button"
         accessibilityLabel={
@@ -100,45 +152,70 @@ export function TaskCard({ task, past, timeConflict, onJumpToDate }: Props) {
         )}
       </View>
 
-      <View style={styles.actions}>
-        {jumpDate && onJumpToDate ? (
+      {selectionMode ? (
+        <View style={styles.checkSlot}>
+          <Ionicons
+            name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+            size={24}
+            color={selected ? colors.primary : colors.borderStrong}
+          />
+        </View>
+      ) : (
+        <View style={styles.actions}>
+          {jumpDate && onJumpToDate ? (
+            <Pressable
+              onPress={() => runAction(() => onJumpToDate(jumpDate))}
+              onLongPress={handleLongPress}
+              delayLongPress={400}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={task.spanRole === 'start' ? '跳转到结束日' : '跳转到开始日'}
+              style={({ pressed }) => [styles.jumpButton, pressed && styles.pressed]}
+            >
+              <MaterialCommunityIcons
+                name={task.spanRole === 'start' ? 'arrow-right-bold' : 'arrow-left-bold'}
+                size={14}
+                color={colors.textMuted}
+              />
+            </Pressable>
+          ) : null}
           <Pressable
-            onPress={() => onJumpToDate(jumpDate)}
+            onPress={() => runAction(() => setAddOpen(true))}
+            onLongPress={handleLongPress}
+            delayLongPress={400}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel={task.spanRole === 'start' ? '跳转到结束日' : '跳转到开始日'}
-            style={({ pressed }) => [styles.jumpButton, pressed && styles.pressed]}
+            accessibilityLabel="任务设置"
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           >
-            <MaterialCommunityIcons
-              name={task.spanRole === 'start' ? 'arrow-right-bold' : 'arrow-left-bold'}
-              size={14}
-              color={colors.textMuted}
+            <Ionicons name="options-outline" size={18} color={colors.textMuted} />
+          </Pressable>
+          <Pressable
+            onPress={() => runAction(() => updateTask(task.id, { favorite: !task.favorite }))}
+            onLongPress={handleLongPress}
+            delayLongPress={400}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={task.favorite ? '取消收藏' : '收藏为紧急任务'}
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          >
+            <Ionicons
+              name={task.favorite ? 'star' : 'star-outline'}
+              size={19}
+              color={task.favorite ? colors.warning : colors.borderStrong}
             />
           </Pressable>
-        ) : null}
+        </View>
+      )}
+
+      {selectionMode ? (
         <Pressable
-          onPress={() => setAddOpen(true)}
-          hitSlop={8}
+          style={styles.selectionOverlay}
+          onPress={onToggleSelect}
           accessibilityRole="button"
-          accessibilityLabel="任务设置"
-          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-        >
-          <Ionicons name="options-outline" size={18} color={colors.textMuted} />
-        </Pressable>
-        <Pressable
-          onPress={() => updateTask(task.id, { favorite: !task.favorite })}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={task.favorite ? '取消收藏' : '收藏为紧急任务'}
-          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-        >
-          <Ionicons
-            name={task.favorite ? 'star' : 'star-outline'}
-            size={19}
-            color={task.favorite ? colors.warning : colors.borderStrong}
-          />
-        </Pressable>
-      </View>
+          accessibilityLabel={selected ? '取消选择' : '选择任务'}
+        />
+      ) : null}
 
       <TimeRangeModal
         visible={timeOpen}
@@ -152,7 +229,7 @@ export function TaskCard({ task, past, timeConflict, onJumpToDate }: Props) {
         }}
       />
       <AddTaskModal visible={addOpen} editTask={editTask} onClose={() => setAddOpen(false)} />
-    </View>
+    </Pressable>
   );
 }
 
@@ -176,6 +253,33 @@ const styles = StyleSheet.create({
   },
   past: {
     opacity: 0.5,
+  },
+  /** 多选模式下已选中的卡片 */
+  cardSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+    opacity: 1,
+  },
+  /** 整卡点按反馈:比图标按钮更轻 */
+  cardPressed: {
+    opacity: 0.85,
+  },
+  /** 多选模式下右侧勾选圈(替代设置/收藏按钮) */
+  checkSlot: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  /** 多选模式的整卡点击层:盖住内部按钮,避免误触编辑/收藏 */
+  selectionOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radius.lg,
+    zIndex: 2,
   },
   timeCol: {
     minWidth: 52,

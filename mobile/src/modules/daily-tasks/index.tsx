@@ -14,6 +14,7 @@ import { useTasks } from '@/data/tasks-context';
 import { duplicateTimeTaskIds, parseDateKey, type Task } from '@/data/tasks';
 import { useModuleNav } from '@/modules/navigation';
 import { AddTaskModal } from '@/components/AddTaskModal';
+import { BatchSelectionBar } from '@/components/BatchSelectionBar';
 import { ChipButton } from '@/components/ChipButton';
 import { SpanRemainingPanel } from '@/components/SpanRemainingPanel';
 import { TaskCard } from '@/components/TaskCard';
@@ -57,6 +58,8 @@ export function DailyTasksScreen() {
   const [addOpen, setAddOpen] = useState(false);
   const [spanOpen, setSpanOpen] = useState(false);
   const [editingSpan, setEditingSpan] = useState<Task | null>(null);
+  // 多选模式:null 表示未进入,Set 表示已选任务 id
+  const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
   const insets = useSafeAreaInsets();
   // 惰性初始化,实例稳定;不用 ref,避免渲染期读写
   const [slide] = useState(() => new Animated.Value(0));
@@ -67,9 +70,10 @@ export function DailyTasksScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  /** 切换日期:dir = +1 下一天 / -1 前一天,带轻量滑动动画 */
+  /** 切换日期:dir = +1 下一天 / -1 前一天,带轻量滑动动画;切日后退出多选 */
   const switchDay = useCallback(
     (dir: number) => {
+      setSelectedIds(null);
       setSelectedDate((prev) => {
         const next = new Date(prev);
         next.setDate(next.getDate() + dir);
@@ -82,11 +86,15 @@ export function DailyTasksScreen() {
   );
 
   /** 回到今天(浏览其他日期时显示入口) */
-  const goToday = useCallback(() => setSelectedDate(new Date()), []);
+  const goToday = useCallback(() => {
+    setSelectedIds(null);
+    setSelectedDate(new Date());
+  }, []);
 
   /** 跳到长时任务的开始/结束日:直接切换当前选中日期 */
   const jumpToDate = useCallback(
     (date: Date) => {
+      setSelectedIds(null);
       setSelectedDate(new Date(date));
       slide.setValue(0);
     },
@@ -107,7 +115,7 @@ export function DailyTasksScreen() {
     [switchDay],
   );
 
-  const { getTasks, getSpanTasks } = useTasks();
+  const { getTasks, getSpanTasks, deleteTasks } = useTasks();
   const { navVersion, peekNavTarget, clearNavTarget } = useModuleNav();
 
   // 跨模块跳转(如导入成功提示点击):渲染期定位到目标日期,提交后清除目标
@@ -128,6 +136,32 @@ export function DailyTasksScreen() {
   const spanTasks = useMemo(() => getSpanTasks(), [getSpanTasks]);
   // 时间重复的任务 id:卡片红框提示
   const conflictIds = useMemo(() => duplicateTimeTaskIds(tasks), [tasks]);
+
+  /** 长按任务:进入多选并选中当前任务 */
+  const enterSelection = useCallback((id: string) => {
+    setSelectedIds(new Set([id]));
+  }, []);
+
+  /** 多选模式下点按卡片:切换选中;取消最后一个后自动退出 */
+  const toggleSelection = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      if (!prev) return prev;
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next.size > 0 ? next : null;
+    });
+  }, []);
+
+  const selectAll = useCallback(() => {
+    setSelectedIds(new Set(tasks.map((task) => task.id)));
+  }, [tasks]);
+
+  const deleteSelected = useCallback(() => {
+    if (!selectedIds) return;
+    deleteTasks([...selectedIds]);
+    setSelectedIds(null);
+  }, [deleteTasks, selectedIds]);
 
   // 今天收藏(紧急)任务数:始终按真实今天统计,与当前浏览日期无关
   const todayFavoriteCount = useMemo(
@@ -226,6 +260,10 @@ export function DailyTasksScreen() {
                 past={isTodaySelected && t.endTime !== '' && t.endTime < nowHM}
                 timeConflict={conflictIds.has(t.id)}
                 onJumpToDate={jumpToDate}
+                onLongPress={() => enterSelection(t.id)}
+                selectionMode={selectedIds !== null}
+                selected={selectedIds?.has(t.id) ?? false}
+                onToggleSelect={() => toggleSelection(t.id)}
               />
             ))}
             {tasks.length === 0 && (
@@ -241,19 +279,38 @@ export function DailyTasksScreen() {
         </ScrollView>
       </Animated.View>
 
-      <Pressable
-        style={({ pressed }) => [
-          styles.fab,
-          { bottom: 24 + insets.bottom },
-          pressed && styles.fabPressed,
-        ]}
-        onPress={() => setAddOpen(true)}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel="新增任务"
-      >
-        <Ionicons name="add" size={30} color={colors.onPrimary} />
-      </Pressable>
+      {selectedIds === null ? (
+        <Pressable
+          style={({ pressed }) => [
+            styles.fab,
+            { bottom: 24 + insets.bottom },
+            pressed && styles.fabPressed,
+          ]}
+          onPress={() => setAddOpen(true)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="新增任务"
+        >
+          <Ionicons name="add" size={30} color={colors.onPrimary} />
+        </Pressable>
+      ) : null}
+
+      {selectedIds ? (
+        <BatchSelectionBar
+          count={selectedIds.size}
+          total={tasks.length}
+          allSelected={tasks.length > 0 && tasks.every((task) => selectedIds.has(task.id))}
+          onToggleSelectAll={() => {
+            if (tasks.length > 0 && tasks.every((task) => selectedIds.has(task.id))) {
+              setSelectedIds(null);
+            } else {
+              selectAll();
+            }
+          }}
+          onDelete={deleteSelected}
+          onCancel={() => setSelectedIds(null)}
+        />
+      ) : null}
 
       <AddTaskModal visible={addOpen} date={selectedDate} onClose={() => setAddOpen(false)} />
       <AddTaskModal

@@ -20,7 +20,10 @@ export async function extractTasksFromImage(
     throw new Error('图片处理失败,请换一张图片试试');
   }
   const raw = await provider.extractTasks(base64, apiKey, prompt, signal);
-  return raw
-    .map((item) => normalizeTask(item, today))
-    .filter((t): t is ExtractedTask => t !== null);
+  const tasks: ExtractedTask[] = [];
+  for (const item of raw) {
+    const task = normalizeTask(item, today);
+    if (task) tasks.push({ ...task, sourceImageUri: image.uri });
+  }
+  return tasks;
 }
