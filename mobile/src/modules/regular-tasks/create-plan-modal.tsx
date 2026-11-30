@@ -44,20 +44,17 @@ const STEPS = ['起始', '学习范围', '记忆模式', '生成'] as const;
 const MEMORY_MODES: {
   key: MemoryMode;
   label: string;
-  desc: string;
   placeholder: string;
 }[] = [
   {
     key: 'multi_round',
     label: '多轮复习',
-    desc: '把学习内容分几轮完整过一遍',
-    placeholder: '给 AI 的额外规划要求(如:每天先学新课再做 2 组错题,周末只复习不新学)',
+    placeholder: '告诉 AI 怎么规划(选填)',
   },
   {
     key: 'ebbinghaus',
     label: '艾宾浩斯记忆曲线',
-    desc: '按第 1/2/4/7/15 天周期滚动抗遗忘',
-    placeholder: '给 AI 的额外规划要求(如:每组 50 词,新学与滚动复习比例按 1:3 安排)',
+    placeholder: '告诉 AI 怎么规划(选填)',
   },
 ];
 
@@ -429,9 +426,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                   <View style={styles.stepHeaderRow}>
                     <View style={styles.stepHeaderText}>
                       <Text style={styles.stepTitle}>起始与学习日</Text>
-                      <Text style={styles.stepHint}>
-                        每周学习日是硬性要求;上传课表/作息图后,AI 会按图片分配每天任务(有的天多、有的天少)
-                      </Text>
                     </View>
                     <Pressable
                       onPress={() => void pickImages('time')}
@@ -557,7 +551,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                       styles.fieldInput,
                       focused === 'time-note' && styles.inputFocused,
                     ]}
-                    placeholder="告诉 AI 怎么分配时间(如:周三周四很忙少安排,周末可以多学一些)"
+                    placeholder="如:周三周四很忙少安排,周末多学一些"
                     placeholderTextColor={colors.textMuted}
                     multiline
                     textAlignVertical="top"
@@ -574,9 +568,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                   <View style={styles.stepHeaderRow}>
                     <View style={styles.stepHeaderText}>
                       <Text style={styles.stepTitle}>要学什么</Text>
-                      <Text style={styles.stepHint}>
-                        上传教材目录、大纲或题库图片,也可以直接文字描述
-                      </Text>
                     </View>
                     <Pressable
                       onPress={() => void pickImages('scope')}
@@ -633,7 +624,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                       styles.fieldInput,
                       focused === 'goal' && styles.inputFocused,
                     ]}
-                    placeholder="如:英语六级核心 3000 词 + 10 套真题;上传了范围图片时可以不填"
+                    placeholder="如:英语六级核心 3000 词 + 10 套真题"
                     placeholderTextColor={colors.textMuted}
                     multiline
                     textAlignVertical="top"
@@ -649,7 +640,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                 <View style={styles.stepBody}>
                   <View style={styles.stepHeaderText}>
                     <Text style={styles.stepTitle}>怎么记</Text>
-                    <Text style={styles.stepHint}>选择复习节奏,每种模式都可以补充额外规划要求</Text>
                   </View>
 
                   <View style={styles.modeCards}>
@@ -677,7 +667,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                               <Text style={[styles.modeLabel, active && styles.modeLabelActive]}>
                                 {item.label}
                               </Text>
-                              <Text style={styles.modeDesc}>{item.desc}</Text>
                             </View>
                           </Pressable>
 
@@ -709,16 +698,13 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                                     </View>
                                     <Text style={styles.roundsHint}>
                                       {perRoundDays != null
-                                        ? `每轮约 ${perRoundDays} 天学一遍`
-                                        : '计划天数 ÷ 轮数 = 每轮天数'}
+                                        ? `每轮约 ${perRoundDays} 天`
+                                        : ''}
                                     </Text>
                                   </View>
-                                  <Text style={styles.roundsExample}>
-                                    例:计划 30 天复习 2 轮,就是 15 天把内容学一遍,再循环一轮
-                                  </Text>
                                 </>
                               ) : null}
-                              <Text style={styles.modeNoteLabel}>额外要求 · 告诉 AI 怎么规划</Text>
+                              <Text style={styles.modeNoteLabel}>额外要求</Text>
                               <TextInput
                                 value={memoryNotes[item.key]}
                                 onChangeText={(v) =>
@@ -754,7 +740,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                 <View style={styles.stepBody}>
                   <View style={styles.stepHeaderText}>
                     <Text style={styles.stepTitle}>确认并生成</Text>
-                    <Text style={styles.stepHint}>检查下面的信息,确认后让 AI 排好每天的任务与进度</Text>
                   </View>
 
                   <View style={styles.summaryCard}>
@@ -781,7 +766,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                     accessibilityLabel="用本地示例计划"
                     style={({ pressed }) => [styles.localLink, pressed && styles.pressed]}
                   >
-                    <Text style={styles.localText}>没有 Key?按当前设置一键生成本地计划</Text>
+                    <Text style={styles.localText}>先用本地示例计划</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -943,11 +928,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: colors.text,
-  },
-  stepHint: {
-    fontSize: 11,
-    lineHeight: 16,
-    color: colors.textSecondary,
   },
   uploadChip: {
     flexDirection: 'row',
@@ -1128,10 +1108,6 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontWeight: '700',
   },
-  modeDesc: {
-    fontSize: 11,
-    color: colors.textSecondary,
-  },
   modeNoteWrap: {
     gap: 4,
     paddingTop: 6,
@@ -1158,11 +1134,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 11,
     color: colors.textSecondary,
-  },
-  roundsExample: {
-    fontSize: 10,
-    lineHeight: 15,
-    color: colors.textMuted,
   },
   modeNoteLabel: {
     fontSize: 11,
