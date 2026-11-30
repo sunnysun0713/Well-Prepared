@@ -111,8 +111,12 @@ export function AddTaskModal({
   const [sourceOrigin, setSourceOrigin] = useState<TaskSourceOrigin>('manual');
   // 编辑任务的来源是异步读取的;读取完成前保存不会清空已有来源
   const [sourceLoaded, setSourceLoaded] = useState(true);
-  const [startTime, setStartTime] = useState(source?.startTime ?? '09:00');
-  const [endTime, setEndTime] = useState(source?.endTime ?? '09:30');
+  const [startTime, setStartTime] = useState(
+    source?.startTime || source?.savedStartTime || '09:00',
+  );
+  const [endTime, setEndTime] = useState(
+    source?.endTime || source?.savedEndTime || '09:30',
+  );
   // 无时间任务:只挂日期不排提醒;编辑旧任务时按当前值回显
   const [noTime, setNoTime] = useState(
     source ? source.startTime === '' && source.endTime === '' : false,
@@ -155,8 +159,8 @@ export function AddTaskModal({
       const baseKey = dateKeyOf(date ?? new Date());
       setTitle(source?.title ?? '');
       setNote(source?.note ?? '');
-      setStartTime(source?.startTime ?? '09:00');
-      setEndTime(source?.endTime ?? '09:30');
+      setStartTime(source?.startTime || source?.savedStartTime || '09:00');
+      setEndTime(source?.endTime || source?.savedEndTime || '09:30');
       setKind(isSpan ? 'span' : 'short');
       setStartDateKey(source?.startDateKey ?? baseKey);
       setEndDateKey(source?.endDateKey ?? addDaysToKey(source?.startDateKey ?? baseKey, 1));
@@ -292,6 +296,9 @@ export function AddTaskModal({
       title: t,
       startTime: effStart,
       endTime: effEnd,
+      // 全天任务仍保留上一次设置的时刻,后续取消全天时原样恢复
+      savedStartTime: startTime || '09:00',
+      savedEndTime: endTime || '09:30',
       note: note.trim() || undefined,
       kind: kind === 'span' ? ('span' as const) : ('short' as const),
       startDateKey: kind === 'span' ? startDateKey : undefined,
@@ -626,9 +633,12 @@ export function AddTaskModal({
         initialEnd={endTime}
         isAllDay={noTime}
         onAllDay={() => {
-          setNoTime(true);
-          setRemind(null);
-          setSmsRemind(null);
+          const next = !noTime;
+          setNoTime(next);
+          if (next) {
+            setRemind(null);
+            setSmsRemind(null);
+          }
           setTimeOpen(false);
         }}
         onCancel={() => setTimeOpen(false)}

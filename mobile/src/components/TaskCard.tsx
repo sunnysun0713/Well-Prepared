@@ -220,23 +220,41 @@ export function TaskCard({
       <TimeRangeModal
         visible={timeOpen}
         subtitle={task.title}
-        initialStart={task.startTime}
-        initialEnd={task.endTime}
+        initialStart={task.startTime || task.savedStartTime || '09:00'}
+        initialEnd={task.endTime || task.savedEndTime || '09:30'}
         isAllDay={!hasTime}
         onAllDay={() => {
-          updateTask(task.id, {
-            startTime: '',
-            endTime: '',
-            remindAdvanceMinutes: undefined,
-            remindSound: undefined,
-            smsRemindAdvanceMinutes: undefined,
-            smsRemindSound: undefined,
-          });
+          if (hasTime) {
+            updateTask(task.id, {
+              startTime: '',
+              endTime: '',
+              savedStartTime: task.startTime || task.savedStartTime || '09:00',
+              savedEndTime: task.endTime || task.savedEndTime || '09:30',
+              remindAdvanceMinutes: undefined,
+              remindSound: undefined,
+              smsRemindAdvanceMinutes: undefined,
+              smsRemindSound: undefined,
+            });
+          } else {
+            const restoredStart = task.savedStartTime || '09:00';
+            const restoredEnd = task.savedEndTime || '09:30';
+            updateTask(task.id, {
+              startTime: restoredStart,
+              endTime: restoredEnd,
+              savedStartTime: restoredStart,
+              savedEndTime: restoredEnd,
+            });
+          }
           setTimeOpen(false);
         }}
         onCancel={() => setTimeOpen(false)}
         onConfirm={(start, end) => {
-          updateTask(task.id, { startTime: start, endTime: end });
+          updateTask(task.id, {
+            startTime: start,
+            endTime: end,
+            savedStartTime: start,
+            savedEndTime: end,
+          });
           setTimeOpen(false);
         }}
       />

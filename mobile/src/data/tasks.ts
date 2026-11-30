@@ -10,6 +10,10 @@ export interface Task {
   startTime: string;
   /** 结束时间,格式 'HH:mm' */
   endTime: string;
+  /** 切换为「全天」前最近一次设置的起始时间,取消全天时恢复 */
+  savedStartTime?: string;
+  /** 切换为「全天」前最近一次设置的结束时间,取消全天时恢复 */
+  savedEndTime?: string;
   note?: string;
   /** 任务类型;缺省视为短时任务,兼容旧存档 */
   kind?: TaskKind;
