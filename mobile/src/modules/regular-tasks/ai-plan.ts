@@ -19,8 +19,6 @@ export interface PlanRequest {
   durationDays: number;
   /** 每周学习日 0=周日 … 6=周六 */
   weekdays: number[];
-  /** 每天可用时长(分钟);未填写为 null */
-  dailyMinutes: number | null;
   /** 时间相关图片(课表/作息图 data URI 列表) */
   timeImages?: string[];
   /** 学习范围图片(教材目录/大纲/题库图 data URI 列表) */
@@ -61,8 +59,7 @@ function buildUserPrompt(request: PlanRequest): string {
   return `学习范围 / 目标:${request.goal || (scopeImgCount > 0 ? '请结合附带的学习范围图片提取核心学习目标与总量' : '通用学习计划')}
 开始日期:${dateText(request.startDateKey)}
 计划天数:${request.durationDays} 天
-每周学习日:${weekdaysText(request.weekdays)}
-每天可用时长:${request.dailyMinutes != null ? `${request.dailyMinutes} 分钟` : '不限'}${timeImgCount > 0 ? `\n时间参考图片:已附带 ${timeImgCount} 张课表/时间安排图,请结合图中空闲时间评估每天负荷` : ''}${scopeImgCount > 0 ? `\n学习范围图片:已附带 ${scopeImgCount} 张教材/大纲/范围图,请结合图中章节或题量拆分任务` : ''}
+每周学习日:${weekdaysText(request.weekdays)}${timeImgCount > 0 ? `\n时间参考图片:已附带 ${timeImgCount} 张课表/时间安排图,请结合图中空闲时间评估每天负荷` : ''}${scopeImgCount > 0 ? `\n学习范围图片:已附带 ${scopeImgCount} 张教材/大纲/范围图,请结合图中章节或题量拆分任务` : ''}
 记忆模式:${modeLabel}(${modeStrategy})${extraNote ? `\n用户额外规划要求:${extraNote}` : ''}
 
 请输出一份 JSON 计划,格式:
@@ -164,7 +161,6 @@ function normalizePlan(raw: unknown, request: PlanRequest): RegularPlan {
       typeof data.dailyTip === 'string' && data.dailyTip.trim()
         ? data.dailyTip.trim().slice(0, 80)
         : '按顺序完成今天的要求,保持连续打卡',
-    dailyMinutes: request.dailyMinutes,
     memoryMode: request.memoryMode ?? 'multi_round',
     memoryNotes: request.memoryNotes,
     timeImages: request.timeImages,
@@ -206,12 +202,8 @@ export function buildLocalPlan(request: PlanRequest): RegularPlan {
   // 标题取目标的第一句,避免长句在卡片上被截断得太生硬
   const firstClause = goal.split(/[，,;；。]/)[0]?.trim() || goal;
   const mode = request.memoryMode ?? 'multi_round';
-  const reviewAmount =
-    mode === 'ebbinghaus'
-      ? Math.max(2, request.dailyMinutes ? Math.round(request.dailyMinutes / 20) : 3)
-      : request.dailyMinutes
-        ? Math.max(1, Math.round(request.dailyMinutes / 30))
-        : 2;
+  // 每天可用时长不固定,按记忆模式给固定的复习组数
+  const reviewAmount = mode === 'ebbinghaus' ? 3 : 2;
   return {
     id: newPlanId(),
     title: (firstClause || '学习计划').slice(0, 12),
@@ -224,7 +216,6 @@ export function buildLocalPlan(request: PlanRequest): RegularPlan {
       mode === 'ebbinghaus'
         ? '按艾宾浩斯节奏先复习到期内容,再完成今日新学'
         : '先完成新学,再按轮次复习巩固,保持连续打卡',
-    dailyMinutes: request.dailyMinutes,
     memoryMode: mode,
     memoryNotes: request.memoryNotes,
     timeImages: request.timeImages,

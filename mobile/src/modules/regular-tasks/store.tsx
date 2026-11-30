@@ -84,10 +84,6 @@ function parsePlan(value: unknown): RegularPlan | null {
       : [],
     unitLabel: asString(raw.unitLabel, '项').slice(0, 6) || '项',
     dailyTip: asString(raw.dailyTip).slice(0, 200),
-    dailyMinutes:
-      typeof raw.dailyMinutes === 'number' && Number.isFinite(raw.dailyMinutes)
-        ? Math.max(1, Math.min(720, Math.round(raw.dailyMinutes)))
-        : null,
     memoryMode:
       raw.memoryMode === 'ebbinghaus' || raw.memoryMode === 'multi_round'
         ? (raw.memoryMode as MemoryMode)
@@ -164,7 +160,6 @@ function buildStreakDemoPlan(today: Date): RegularPlan {
     weekdays: [0, 1, 2, 3, 4, 5, 6],
     unitLabel: '词',
     dailyTip: '',
-    dailyMinutes: 60,
     groups: [
       { id: 'group-1', label: '新学', dailyAmount: 1, unitsEach: 100 },
       { id: 'group-2', label: '复习', dailyAmount: 2, unitsEach: 50 },
@@ -201,7 +196,6 @@ function buildDecemberDemoPlan(): RegularPlan {
     weekdays: [0, 1, 2, 3, 4, 5, 6],
     unitLabel: '词',
     dailyTip: '',
-    dailyMinutes: 60,
     groups,
     progress,
     // 已消耗 1 张保护卡覆盖 12 月 4 日,当前剩 1 张;连续 7 天奖励已领取过

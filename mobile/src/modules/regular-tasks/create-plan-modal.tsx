@@ -75,7 +75,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 
 /**
  * 新建 / 重新设置规律计划(四步向导):
- * 1. 时间(图片 + 起始日期/计划天数/每周几/每天时长)
+ * 1. 时间(图片 + 起始日期/计划天数/每周几)
  * 2. 学习范围(图片 + 范围描述)
  * 3. 记忆模式(多轮复习 / 艾宾浩斯记忆曲线,各自带额外规划备注)
  * 4. 生成(摘要确认后由 AI 规划)
@@ -87,7 +87,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
   const [startDateKey, setStartDateKey] = useState(dateKeyOf(new Date()));
   const [durationText, setDurationText] = useState('30');
   const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]);
-  const [minutesText, setMinutesText] = useState('');
   const [timeImages, setTimeImages] = useState<string[]>([]);
   const [pickingTimeImg, setPickingTimeImg] = useState(false);
 
@@ -119,7 +118,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         setStartDateKey(plan.startDateKey);
         setDurationText(String(plan.durationDays));
         setWeekdays(plan.weekdays.length > 0 ? [...plan.weekdays] : [1, 2, 3, 4, 5, 6, 0]);
-        setMinutesText(plan.dailyMinutes != null ? String(plan.dailyMinutes) : '');
         setTimeImages(plan.timeImages ? [...plan.timeImages] : []);
         setGoal(plan.title);
         setScopeImages(plan.scopeImages ? [...plan.scopeImages] : []);
@@ -132,7 +130,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         setStartDateKey(dateKeyOf(new Date()));
         setDurationText('30');
         setWeekdays([1, 2, 3, 4, 5, 6, 0]);
-        setMinutesText('');
         setTimeImages([]);
         setGoal('');
         setScopeImages([]);
@@ -223,24 +220,20 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
     }
   };
 
-  const parseTimeFields = (): { days: number; minutes: number | null } | null => {
+  /** 校验计划天数,返回天数;非法时提示并返回 null */
+  const parseDuration = (): number | null => {
     const days = Number.parseInt(durationText, 10);
     if (!Number.isFinite(days) || days < 1 || days > 365) {
       setError('计划天数请填写 1–365 之间的整数');
       return null;
     }
-    const minutes = minutesText.trim() ? Number.parseInt(minutesText, 10) : null;
-    if (minutes != null && (!Number.isFinite(minutes) || minutes < 1 || minutes > 720)) {
-      setError('每天可用时长请填写 1–720 分钟');
-      return null;
-    }
-    return { days, minutes };
+    return days;
   };
 
   /** 各步的校验:通过才允许进入下一步 */
   const validateStep = (index: number): boolean => {
     setError('');
-    if (index === 0) return parseTimeFields() != null;
+    if (index === 0) return parseDuration() != null;
     if (index === 1) {
       if (!goal.trim() && scopeImages.length === 0) {
         setError('请填写学习范围,或上传学习范围图片');
@@ -264,8 +257,8 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
   };
 
   const buildRequest = (): PlanRequest | null => {
-    const time = parseTimeFields();
-    if (!time) return null;
+    const days = parseDuration();
+    if (days == null) return null;
     const trimmedGoal = goal.trim();
     if (!trimmedGoal && scopeImages.length === 0) {
       setError('请填写学习范围或上传学习范围图片');
@@ -274,9 +267,8 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
     return {
       goal: trimmedGoal,
       startDateKey,
-      durationDays: time.days,
+      durationDays: days,
       weekdays,
-      dailyMinutes: time.minutes,
       timeImages: timeImages.length > 0 ? timeImages : undefined,
       scopeImages: scopeImages.length > 0 ? scopeImages : undefined,
       memoryMode,
@@ -298,7 +290,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         weekdays: generated.weekdays,
         unitLabel: generated.unitLabel,
         dailyTip: generated.dailyTip,
-        dailyMinutes: generated.dailyMinutes,
         memoryMode: generated.memoryMode,
         memoryNotes: generated.memoryNotes,
         timeImages: generated.timeImages,
@@ -359,7 +350,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
     Number.isFinite(daysNum) && daysNum > 0
       ? formatDate(new Date(new Date(startDate).setDate(startDate.getDate() + daysNum - 1)))
       : '—';
-  const summaryMinutes = minutesText.trim() ? `${minutesText.trim()} 分钟` : '未设置';
   const summaryScope = goal.trim()
     ? goal.trim()
     : scopeImages.length > 0
@@ -558,32 +548,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                     })}
                   </View>
 
-                  <View style={styles.inlineMinutesRow}>
-                    <Text style={styles.labelInline}>每天可用时长(选填)</Text>
-                    <View
-                      style={[
-                        styles.input,
-                        styles.numberRow,
-                        styles.minutesBox,
-                        focused === 'minutes' && styles.inputFocused,
-                      ]}
-                    >
-                      <TextInput
-                        value={minutesText}
-                        onChangeText={setMinutesText}
-                        onFocus={() => setFocused('minutes')}
-                        onBlur={() => setFocused(null)}
-                        style={[styles.numberInput, styles.fieldInput]}
-                        placeholder="如 60"
-                        placeholderTextColor={colors.textMuted}
-                        keyboardType="numeric"
-                        maxLength={3}
-                        editable={!generating}
-                        accessibilityLabel="每天可用时长"
-                      />
-                      <Text style={styles.unitText}>分钟</Text>
-                    </View>
-                  </View>
                 </View>
               ) : null}
 
@@ -747,7 +711,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                       value={`${formatDate(startDate)} → ${summaryEndText}`}
                     />
                     <SummaryRow label="学习日" value={weekdayText(weekdays)} />
-                    <SummaryRow label="每天时长" value={summaryMinutes} />
                     <SummaryRow label="学习范围" value={summaryScope} />
                     {timeImages.length > 0 ? (
                       <SummaryRow label="时间图片" value={`${timeImages.length} 张`} />
@@ -1032,11 +995,6 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginTop: 2,
   },
-  labelInline: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
   input: {
     borderWidth: 1,
     borderColor: colors.border,
@@ -1087,15 +1045,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingVertical: 0,
-  },
-  inlineMinutesRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 2,
-  },
-  minutesBox: {
-    width: 130,
   },
   numberInput: {
     flex: 1,

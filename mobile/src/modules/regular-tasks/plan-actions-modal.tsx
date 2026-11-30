@@ -62,12 +62,6 @@ export function PlanActionsModal({
               <Text style={styles.infoValue}>{weekdayText(plan.weekdays)}</Text>
             </View>
             <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>每天时长</Text>
-              <Text style={styles.infoValue}>
-                {plan.dailyMinutes != null ? `约 ${plan.dailyMinutes} 分钟` : '未设置'}
-              </Text>
-            </View>
-            <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>每日任务</Text>
               <Text style={styles.infoValue}>
                 {plan.groups.map((g) => `${g.label} ×${g.dailyAmount} 组`).join(' · ')}

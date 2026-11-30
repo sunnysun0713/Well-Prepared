@@ -31,8 +31,6 @@ export interface RegularPlan {
   unitLabel: string;
   /** 每日完成要点(来自 AI 或本地示例) */
   dailyTip: string;
-  /** 每天可用时长(分钟);未填写为 null */
-  dailyMinutes: number | null;
   /** 记忆模式:多轮复习 / 艾宾浩斯记忆曲线 */
   memoryMode?: MemoryMode;
   /** 该记忆模式下的额外规划备注(告诉 AI 怎么规划) */
