@@ -94,7 +94,7 @@ export function PlanActionsModal({
               <Ionicons name="options-outline" size={16} color={colors.onPrimary} />
               <Text style={styles.resetAiText}>重新设置计划</Text>
             </Pressable>
-            <Text style={styles.resetHint}>支持手动录入或 AI 规划,已有打卡记录会保留</Text>
+            <Text style={styles.resetHint}>AI 会按新的时间与范围重新规划,已有打卡记录会保留</Text>
           </View>
 
           {confirmDelete ? (

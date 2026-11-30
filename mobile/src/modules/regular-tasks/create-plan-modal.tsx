@@ -22,12 +22,11 @@ import { colors, radius, shadow } from '@/theme';
 import { buildLocalPlan, generatePlanWithAi, type PlanRequest } from './ai-plan';
 import {
   formatDate,
-  MAX_PROTECT_CARDS,
   WEEKDAY_LABELS,
   WEEKDAY_ORDER,
   weekdayText,
 } from './plan';
-import type { MemoryMode, RegularGroup, RegularPlan } from './types';
+import type { MemoryMode, RegularPlan } from './types';
 
 interface Props {
   visible: boolean;
@@ -37,15 +36,6 @@ interface Props {
   onCreate: (plan: RegularPlan) => void;
 }
 
-/** 手动录入里的任务组草稿:数量用字符串承接输入 */
-interface GroupDraft {
-  id: string;
-  label: string;
-  dailyText: string;
-  unitsText: string;
-}
-
-const MAX_GROUPS = 4;
 const MAX_IMAGES = 6;
 
 /** 四步向导:时间 → 学习范围 → 记忆模式 → 生成 */
@@ -71,17 +61,6 @@ const MEMORY_MODES: {
   },
 ];
 
-function defaultGroups(): GroupDraft[] {
-  return [
-    { id: 'group-1', label: '新学', dailyText: '1', unitsText: '50' },
-    { id: 'group-2', label: '复习', dailyText: '2', unitsText: '50' },
-  ];
-}
-
-function newPlanId(): string {
-  return `plan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-}
-
 /** 生成页的摘要行 */
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
@@ -95,11 +74,11 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * 新建 / 重新设置规律计划(四步向导,手动录入与 AI 帮助合并):
+ * 新建 / 重新设置规律计划(四步向导):
  * 1. 时间(图片 + 起始日期/计划天数/每周几/每天时长)
  * 2. 学习范围(图片 + 范围描述)
  * 3. 记忆模式(多轮复习 / 艾宾浩斯记忆曲线,各自带额外规划备注)
- * 4. 生成(摘要确认后 AI 规划、本地示例或展开手动录入每日任务组)
+ * 4. 生成(摘要确认后由 AI 规划)
  */
 export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
   const { settings } = useAiSettings();
@@ -122,11 +101,8 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
     ebbinghaus: '',
   });
 
-  // 手动录入每日任务组(合并在第 4 步内)
-  const [manualOpen, setManualOpen] = useState(false);
-  const [manualTitle, setManualTitle] = useState('');
-  const [unitLabel, setUnitLabel] = useState('词');
-  const [groups, setGroups] = useState<GroupDraft[]>(defaultGroups);
+  // 当前聚焦的输入框:黑框加在整块输入框上,而不是内部文本区
+  const [focused, setFocused] = useState<string | null>(null);
 
   const [error, setError] = useState('');
   const [generating, setGenerating] = useState(false);
@@ -152,17 +128,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
           multi_round: plan.memoryNotes?.multi_round ?? '',
           ebbinghaus: plan.memoryNotes?.ebbinghaus ?? '',
         });
-        setManualOpen(false);
-        setManualTitle(plan.title);
-        setUnitLabel(plan.unitLabel);
-        setGroups(
-          plan.groups.map((g) => ({
-            id: g.id,
-            label: g.label,
-            dailyText: String(g.dailyAmount),
-            unitsText: String(g.unitsEach),
-          })),
-        );
       } else {
         setStartDateKey(dateKeyOf(new Date()));
         setDurationText('30');
@@ -173,11 +138,8 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         setScopeImages([]);
         setMemoryMode('multi_round');
         setMemoryNotes({ multi_round: '', ebbinghaus: '' });
-        setManualOpen(false);
-        setManualTitle('');
-        setUnitLabel('词');
-        setGroups(defaultGroups());
       }
+      setFocused(null);
       setPickingTimeImg(false);
       setPickingScopeImg(false);
       setError('');
@@ -199,6 +161,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
   const goStep = (next: number) => {
     if (generating) return;
     setError('');
+    setFocused(null);
     setStep(next);
     setTimeout(() => bodyRef.current?.scrollTo({ y: 0, animated: false }), 0);
   };
@@ -358,10 +321,11 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
     if (!request) return;
     const apiKey = settings.apiKeys[settings.providerId] ?? '';
     if (!apiKey) {
-      setError('当前 AI 服务未填 API Key,请到右上角设置填写,或展开下方「手动录入」直接保存');
+      setError('当前 AI 服务未填 API Key,请到右上角设置填写;也可以先用本地示例计划');
       return;
     }
     setError('');
+    setFocused(null);
     setGenerating(true);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -383,98 +347,10 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
     }
   };
 
-  const saveManual = () => {
-    const time = parseTimeFields();
-    if (!time) return;
-    const titleCandidate = (manualTitle.trim() || goal.trim()).slice(0, 24);
-    if (!titleCandidate) {
-      setError('请填写学习范围或计划标题');
-      return;
-    }
-    const unit = unitLabel.trim();
-    if (!unit) {
-      setError('请填写进度单位');
-      return;
-    }
-    const cleanedGroups: RegularGroup[] = [];
-    for (const group of groups) {
-      const label = group.label.trim();
-      if (!label) {
-        setError('每日任务组的名称不能为空');
-        return;
-      }
-      const amount = Number.parseInt(group.dailyText, 10);
-      if (!Number.isFinite(amount) || amount < 1 || amount > 99) {
-        setError(`「${label}」每天组数请填 1–99`);
-        return;
-      }
-      const units = Number.parseInt(group.unitsText, 10);
-      if (!Number.isFinite(units) || units < 1 || units > 1_000_000) {
-        setError(`「${label}」每组数量请填 1–1000000`);
-        return;
-      }
-      cleanedGroups.push({
-        id: group.id,
-        label: label.slice(0, 4),
-        dailyAmount: amount,
-        unitsEach: units,
-      });
-    }
-    setError('');
-    const extraNote = memoryNotes[memoryMode].trim();
-    const basePlan: RegularPlan = {
-      id: plan?.id ?? newPlanId(),
-      title: titleCandidate,
-      summary: `用 ${time.days} 天完成「${titleCandidate.slice(0, 16)}」`,
-      startDateKey,
-      durationDays: time.days,
-      weekdays,
-      unitLabel: unit.slice(0, 4),
-      dailyTip:
-        extraNote ||
-        (memoryMode === 'ebbinghaus'
-          ? '按艾宾浩斯记忆曲线先复习到期内容,再完成今日新学'
-          : '先完成新学,再按多轮节奏复习巩固'),
-      dailyMinutes: time.minutes,
-      memoryMode,
-      memoryNotes: {
-        multi_round: memoryNotes.multi_round.trim(),
-        ebbinghaus: memoryNotes.ebbinghaus.trim(),
-      },
-      timeImages: timeImages.length > 0 ? timeImages : undefined,
-      scopeImages: scopeImages.length > 0 ? scopeImages : undefined,
-      groups: cleanedGroups,
-      progress: plan?.progress ?? {},
-      protectCards: plan?.protectCards ?? MAX_PROTECT_CARDS,
-      protectRewardStreak: plan?.protectRewardStreak ?? 0,
-      protectedDays: plan?.protectedDays ?? [],
-      createdAt: plan?.createdAt ?? Date.now(),
-    };
-    onCreate(basePlan);
-  };
-
   const useLocal = () => {
     const request = buildRequest();
     if (!request) return;
     applyCreatedOrUpdated(buildLocalPlan(request));
-  };
-
-  const updateGroup = (index: number, patch: Partial<GroupDraft>) => {
-    setGroups((prev) => prev.map((g, i) => (i === index ? { ...g, ...patch } : g)));
-  };
-
-  const addGroup = () => {
-    setGroups((prev) => {
-      if (prev.length >= MAX_GROUPS) return prev;
-      let n = 1;
-      const used = new Set(prev.map((g) => g.id));
-      while (used.has(`group-${n}`)) n += 1;
-      return [...prev, { id: `group-${n}`, label: '', dailyText: '1', unitsText: '50' }];
-    });
-  };
-
-  const removeGroup = (index: number) => {
-    setGroups((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)));
   };
 
   // 生成页摘要(仅展示,不触发校验)
@@ -631,11 +507,19 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                     </View>
                     <View style={styles.col}>
                       <Text style={styles.label}>计划天数</Text>
-                      <View style={[styles.input, styles.numberRow]}>
+                      <View
+                        style={[
+                          styles.input,
+                          styles.numberRow,
+                          focused === 'duration' && styles.inputFocused,
+                        ]}
+                      >
                         <TextInput
                           value={durationText}
                           onChangeText={setDurationText}
-                          style={styles.numberInput}
+                          onFocus={() => setFocused('duration')}
+                          onBlur={() => setFocused(null)}
+                          style={[styles.numberInput, styles.fieldInput]}
                           keyboardType="numeric"
                           maxLength={3}
                           editable={!generating}
@@ -676,11 +560,20 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
 
                   <View style={styles.inlineMinutesRow}>
                     <Text style={styles.labelInline}>每天可用时长(选填)</Text>
-                    <View style={[styles.input, styles.numberRow, styles.minutesBox]}>
+                    <View
+                      style={[
+                        styles.input,
+                        styles.numberRow,
+                        styles.minutesBox,
+                        focused === 'minutes' && styles.inputFocused,
+                      ]}
+                    >
                       <TextInput
                         value={minutesText}
                         onChangeText={setMinutesText}
-                        style={styles.numberInput}
+                        onFocus={() => setFocused('minutes')}
+                        onBlur={() => setFocused(null)}
+                        style={[styles.numberInput, styles.fieldInput]}
                         placeholder="如 60"
                         placeholderTextColor={colors.textMuted}
                         keyboardType="numeric"
@@ -751,7 +644,14 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                       setGoal(v);
                       if (error) setError('');
                     }}
-                    style={[styles.input, styles.goalInput]}
+                    onFocus={() => setFocused('goal')}
+                    onBlur={() => setFocused(null)}
+                    style={[
+                      styles.input,
+                      styles.goalInput,
+                      styles.fieldInput,
+                      focused === 'goal' && styles.inputFocused,
+                    ]}
                     placeholder="如:英语六级核心 3000 词 + 10 套真题;上传了范围图片时可以不填"
                     placeholderTextColor={colors.textMuted}
                     multiline
@@ -774,6 +674,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                   <View style={styles.modeCards}>
                     {MEMORY_MODES.map((item) => {
                       const active = memoryMode === item.key;
+                      const noteKey = `note-${item.key}`;
                       return (
                         <View
                           key={item.key}
@@ -807,7 +708,14 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                                 onChangeText={(v) =>
                                   setMemoryNotes((prev) => ({ ...prev, [item.key]: v }))
                                 }
-                                style={[styles.input, styles.modeNoteInput]}
+                                onFocus={() => setFocused(noteKey)}
+                                onBlur={() => setFocused(null)}
+                                style={[
+                                  styles.input,
+                                  styles.modeNoteInput,
+                                  styles.fieldInput,
+                                  focused === noteKey && styles.inputFocused,
+                                ]}
                                 placeholder={item.placeholder}
                                 placeholderTextColor={colors.textMuted}
                                 multiline
@@ -830,9 +738,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                 <View style={styles.stepBody}>
                   <View style={styles.stepHeaderText}>
                     <Text style={styles.stepTitle}>确认并生成</Text>
-                    <Text style={styles.stepHint}>
-                      检查下面的信息,让 AI 规划,或自己录入每日任务组
-                    </Text>
+                    <Text style={styles.stepHint}>检查下面的信息,确认后让 AI 排好每天的任务与进度</Text>
                   </View>
 
                   <View style={styles.summaryCard}>
@@ -859,161 +765,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                   >
                     <Text style={styles.localText}>没有 Key?按当前设置一键生成本地计划</Text>
                   </Pressable>
-
-                  {/* 手动录入每日任务组(可折叠) */}
-                  <View style={styles.manualSection}>
-                    <Pressable
-                      onPress={() => setManualOpen((v) => !v)}
-                      accessibilityRole="button"
-                      style={({ pressed }) => [
-                        styles.manualToggleRow,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <View style={styles.manualToggleLeft}>
-                        <Ionicons name="create-outline" size={16} color={colors.primary} />
-                        <Text style={styles.manualToggleTitle}>手动录入每日任务组</Text>
-                      </View>
-                      <Ionicons
-                        name={manualOpen ? 'chevron-up' : 'chevron-down'}
-                        size={16}
-                        color={colors.textSecondary}
-                      />
-                    </Pressable>
-
-                    {manualOpen ? (
-                      <View style={styles.manualBody}>
-                        <View style={styles.twoCol}>
-                          <View style={styles.col}>
-                            <Text style={styles.label}>计划标题</Text>
-                            <TextInput
-                              value={manualTitle}
-                              onChangeText={setManualTitle}
-                              style={[styles.input, styles.lineInput]}
-                              placeholder={goal.trim().slice(0, 12) || '如:六级冲刺'}
-                              placeholderTextColor={colors.textMuted}
-                              maxLength={24}
-                              accessibilityLabel="计划标题"
-                            />
-                          </View>
-                          <View style={styles.col}>
-                            <Text style={styles.label}>进度单位</Text>
-                            <TextInput
-                              value={unitLabel}
-                              onChangeText={setUnitLabel}
-                              style={[styles.input, styles.lineInput]}
-                              placeholder="如:词 / 页 / 题"
-                              placeholderTextColor={colors.textMuted}
-                              maxLength={4}
-                              accessibilityLabel="进度单位"
-                            />
-                          </View>
-                        </View>
-
-                        <View style={styles.groupsTitleRow}>
-                          <Text style={styles.label}>每日任务组</Text>
-                          <Text style={styles.groupsCount}>
-                            {groups.length}/{MAX_GROUPS}
-                          </Text>
-                        </View>
-
-                        {groups.map((group, index) => (
-                          <View key={group.id} style={styles.groupCard}>
-                            <View style={styles.groupTopRow}>
-                              <TextInput
-                                value={group.label}
-                                onChangeText={(v) => updateGroup(index, { label: v })}
-                                style={[styles.input, styles.lineInput, styles.groupNameInput]}
-                                placeholder="名称,如 新学"
-                                placeholderTextColor={colors.textMuted}
-                                maxLength={4}
-                                accessibilityLabel={`任务组 ${index + 1} 名称`}
-                              />
-                              {groups.length > 1 ? (
-                                <Pressable
-                                  onPress={() => removeGroup(index)}
-                                  hitSlop={6}
-                                  accessibilityRole="button"
-                                  accessibilityLabel={`删除任务组 ${index + 1}`}
-                                  style={({ pressed }) => [
-                                    styles.groupRemove,
-                                    pressed && styles.pressed,
-                                  ]}
-                                >
-                                  <Ionicons name="close" size={16} color={colors.textMuted} />
-                                </Pressable>
-                              ) : null}
-                            </View>
-                            <View style={styles.groupNumRow}>
-                              <View style={styles.groupNumCol}>
-                                <Text style={styles.miniLabel}>每天组数</Text>
-                                <View style={[styles.input, styles.numberRow]}>
-                                  <TextInput
-                                    value={group.dailyText}
-                                    onChangeText={(v) => updateGroup(index, { dailyText: v })}
-                                    style={styles.numberInput}
-                                    keyboardType="numeric"
-                                    maxLength={2}
-                                    accessibilityLabel={`任务组 ${index + 1} 每天组数`}
-                                  />
-                                  <Text style={styles.unitText}>组</Text>
-                                </View>
-                              </View>
-                              <View style={styles.groupNumCol}>
-                                <Text style={styles.miniLabel}>每组数量</Text>
-                                <View style={[styles.input, styles.numberRow]}>
-                                  <TextInput
-                                    value={group.unitsText}
-                                    onChangeText={(v) => updateGroup(index, { unitsText: v })}
-                                    style={styles.numberInput}
-                                    keyboardType="numeric"
-                                    maxLength={7}
-                                    accessibilityLabel={`任务组 ${index + 1} 每组数量`}
-                                  />
-                                  <Text style={styles.unitText}>
-                                    {unitLabel.trim() || '单位'}
-                                  </Text>
-                                </View>
-                              </View>
-                            </View>
-                          </View>
-                        ))}
-
-                        {groups.length < MAX_GROUPS ? (
-                          <Pressable
-                            onPress={addGroup}
-                            accessibilityRole="button"
-                            accessibilityLabel="添加任务组"
-                            style={({ pressed }) => [
-                              styles.addGroup,
-                              pressed && styles.pressed,
-                            ]}
-                          >
-                            <Ionicons name="add" size={16} color={colors.primary} />
-                            <Text style={styles.addGroupText}>添加任务组</Text>
-                          </Pressable>
-                        ) : null}
-
-                        <Pressable
-                          onPress={saveManual}
-                          disabled={generating}
-                          accessibilityRole="button"
-                          accessibilityLabel="保存手动录入计划"
-                          style={({ pressed }) => [
-                            styles.manualSaveButton,
-                            pressed && styles.pressed,
-                          ]}
-                        >
-                          <Ionicons
-                            name="checkmark-circle-outline"
-                            size={16}
-                            color={colors.primary}
-                          />
-                          <Text style={styles.manualSaveText}>保存手动录入</Text>
-                        </Pressable>
-                      </View>
-                    ) : null}
-                  </View>
                 </View>
               ) : null}
             </ScrollView>
@@ -1295,8 +1046,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.text,
   },
-  lineInput: {
-    height: 38,
+  /** 聚焦时黑框加在整块输入框上(与任务设置弹窗一致) */
+  inputFocused: {
+    borderWidth: 2,
+    borderColor: '#101010',
+  },
+  /** 去掉浏览器自带的输入框焦点轮廓,避免内部出现错位的黑框 */
+  fieldInput: {
+    outlineStyle: 'solid',
+    outlineWidth: 0,
+    outlineColor: 'transparent',
   },
   goalInput: {
     height: 110,
@@ -1464,120 +1223,6 @@ const styles = StyleSheet.create({
   localText: {
     fontSize: 12,
     fontWeight: '500',
-    color: colors.primary,
-  },
-  manualSection: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    backgroundColor: colors.bg,
-    overflow: 'hidden',
-  },
-  manualToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-  },
-  manualToggleLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  manualToggleTitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  manualBody: {
-    paddingHorizontal: 11,
-    paddingBottom: 11,
-    gap: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    paddingTop: 8,
-  },
-  groupsTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginTop: 2,
-  },
-  groupsCount: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  groupCard: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    padding: 8,
-    gap: 6,
-  },
-  groupTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  groupNameInput: {
-    flex: 1,
-  },
-  groupRemove: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  groupNumRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  groupNumCol: {
-    flex: 1,
-    gap: 3,
-  },
-  miniLabel: {
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  addGroup: {
-    height: 36,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.primaryBorder,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  addGroupText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.primary,
-  },
-  manualSaveButton: {
-    height: 38,
-    borderRadius: radius.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: colors.primarySoft,
-    borderWidth: 1,
-    borderColor: colors.primaryBorder,
-    marginTop: 2,
-  },
-  manualSaveText: {
-    fontSize: 13,
-    fontWeight: '600',
     color: colors.primary,
   },
   errorRow: {
