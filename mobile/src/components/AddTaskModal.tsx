@@ -438,34 +438,49 @@ export function AddTaskModal({
             </>
           )}
 
-          <Text style={styles.label}>时间</Text>
-          <View style={styles.noTimeRow}>
-            <Text style={styles.noTimeLabel}>无具体时间</Text>
-            <Switch
-              value={noTime}
-              onValueChange={(on) => {
-                setNoTime(on);
-                if (on) {
+          <View style={styles.labelRow}>
+            <Text style={styles.labelInline}>时间</Text>
+            <Pressable
+              onPress={() => {
+                const next = !noTime;
+                setNoTime(next);
+                if (next) {
                   setRemind(null);
                   setSmsRemind(null);
                 }
               }}
-              trackColor={{ false: '#D1D5DB', true: '#C7D2FE' }}
-              thumbColor={noTime ? ACCENT : '#F3F4F6'}
-            />
+              hitSlop={6}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: noTime }}
+              accessibilityLabel="无具体时间"
+              style={({ pressed }) => [
+                styles.allDayChip,
+                noTime && styles.allDayChipActive,
+                pressed && styles.noteIconPressed,
+              ]}
+            >
+              <View style={[styles.allDayDot, noTime && styles.allDayDotActive]} />
+              <Text style={[styles.allDayChipText, noTime && styles.allDayChipTextActive]}>
+                全天 / 无具体时间
+              </Text>
+            </Pressable>
           </View>
-          {noTime ? (
-            <Text style={styles.noTimeHint}>只按日期安排,不排提醒;随时可关回设置时刻</Text>
-          ) : (
-            <Pressable style={styles.timeButton} onPress={() => setTimeOpen(true)}>
-              <Text style={styles.timeButtonText}>
-                {startTime || endTime
+          <Pressable
+            style={[styles.timeButton, noTime && styles.timeButtonDisabled]}
+            onPress={() => {
+              if (noTime) setNoTime(false);
+              setTimeOpen(true);
+            }}
+          >
+            <Text style={[styles.timeButtonText, noTime && styles.timeButtonTextMuted]}>
+              {noTime
+                ? '全天 · 不设具体时刻'
+                : startTime || endTime
                   ? `${startTime || '—'} ~ ${endTime || '—'}`
                   : '未设置时间'}
-              </Text>
-              <Text style={styles.timeButtonHint}>点击设置</Text>
-            </Pressable>
-          )}
+            </Text>
+            <Text style={styles.timeButtonHint}>{noTime ? '点击设时刻' : '点击设置'}</Text>
+          </Pressable>
 
           <Text style={styles.label}>闹钟提醒</Text>
           <View style={[styles.reminderRow, noTime && styles.reminderRowDisabled]}>
@@ -695,6 +710,50 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     marginTop: 8,
   },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+    marginTop: 8,
+  },
+  labelInline: {
+    fontSize: 12,
+    color: '#9CA3AF',
+  },
+  allDayChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 22,
+    paddingHorizontal: 9,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#F9FAFB',
+  },
+  allDayChipActive: {
+    borderColor: '#C7D2FE',
+    backgroundColor: '#EEF2FF',
+  },
+  allDayDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#D1D5DB',
+  },
+  allDayDotActive: {
+    backgroundColor: ACCENT,
+  },
+  allDayChipText: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: '#6B7280',
+  },
+  allDayChipTextActive: {
+    color: ACCENT,
+    fontWeight: '600',
+  },
   noteField: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -779,36 +838,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     backgroundColor: '#FFFFFF',
   },
+  timeButtonDisabled: {
+    backgroundColor: '#F9FAFB',
+    borderColor: '#E5E7EB',
+  },
   timeButtonText: {
     fontSize: 15,
     fontWeight: '600',
     color: ACCENT,
     fontVariant: ['tabular-nums'],
   },
+  timeButtonTextMuted: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#9CA3AF',
+  },
   timeButtonHint: {
     fontSize: 11,
     color: '#9CA3AF',
-  },
-  noTimeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    height: 40,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    backgroundColor: '#FFFFFF',
-  },
-  noTimeLabel: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#374151',
-  },
-  noTimeHint: {
-    fontSize: 11,
-    color: '#9CA3AF',
-    marginTop: 4,
   },
   reminderRowDisabled: {
     opacity: 0.5,
