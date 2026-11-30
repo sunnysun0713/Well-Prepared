@@ -50,7 +50,7 @@ const MEMORY_MODES: {
   {
     key: 'multi_round',
     label: '多轮复习',
-    desc: '按轮次递进新学与巩固复习',
+    desc: '把学习内容分几轮完整过一遍',
     placeholder: '给 AI 的额外规划要求(如:每天先学新课再做 2 组错题,周末只复习不新学)',
   },
   {
@@ -99,6 +99,8 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
     multi_round: '',
     ebbinghaus: '',
   });
+  // 多轮复习的轮数:计划天数 ÷ 轮数 = 每轮天数(30 天 2 轮 = 每轮 15 天)
+  const [roundsText, setRoundsText] = useState('2');
 
   // 当前聚焦的输入框:黑框加在整块输入框上,而不是内部文本区
   const [focused, setFocused] = useState<string | null>(null);
@@ -126,6 +128,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
           multi_round: plan.memoryNotes?.multi_round ?? '',
           ebbinghaus: plan.memoryNotes?.ebbinghaus ?? '',
         });
+        setRoundsText(plan.memoryRounds != null ? String(plan.memoryRounds) : '2');
       } else {
         setStartDateKey(dateKeyOf(new Date()));
         setDurationText('30');
@@ -135,6 +138,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         setScopeImages([]);
         setMemoryMode('multi_round');
         setMemoryNotes({ multi_round: '', ebbinghaus: '' });
+        setRoundsText('2');
       }
       setFocused(null);
       setPickingTimeImg(false);
@@ -264,6 +268,15 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
       setError('请填写学习范围或上传学习范围图片');
       return null;
     }
+    // 多轮复习:轮数决定每轮天数(计划天数 ÷ 轮数)
+    let rounds: number | undefined;
+    if (memoryMode === 'multi_round') {
+      rounds = Number.parseInt(roundsText, 10);
+      if (!Number.isFinite(rounds) || rounds < 1 || rounds > 20) {
+        setError('复习轮数请填写 1–20 之间的整数');
+        return null;
+      }
+    }
     return {
       goal: trimmedGoal,
       startDateKey,
@@ -272,6 +285,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
       timeImages: timeImages.length > 0 ? timeImages : undefined,
       scopeImages: scopeImages.length > 0 ? scopeImages : undefined,
       memoryMode,
+      memoryRounds: rounds,
       memoryNotes: {
         multi_round: memoryNotes.multi_round.trim(),
         ebbinghaus: memoryNotes.ebbinghaus.trim(),
@@ -291,6 +305,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         unitLabel: generated.unitLabel,
         dailyTip: generated.dailyTip,
         memoryMode: generated.memoryMode,
+        memoryRounds: generated.memoryRounds,
         memoryNotes: generated.memoryNotes,
         timeImages: generated.timeImages,
         scopeImages: generated.scopeImages,
@@ -355,7 +370,18 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
     : scopeImages.length > 0
       ? `已上传 ${scopeImages.length} 张范围图片`
       : '—';
-  const summaryMode = MEMORY_MODES.find((m) => m.key === memoryMode)?.label ?? '';
+  // 多轮复习:轮数决定每轮天数(计划天数 ÷ 轮数)
+  const roundsNum = Number.parseInt(roundsText, 10);
+  const perRoundDays =
+    Number.isFinite(daysNum) && daysNum > 0 && Number.isFinite(roundsNum) && roundsNum > 0
+      ? Math.max(1, Math.ceil(daysNum / roundsNum))
+      : null;
+  const summaryMode =
+    memoryMode === 'multi_round'
+      ? `多轮复习 · ${Number.isFinite(roundsNum) && roundsNum > 0 ? roundsNum : '—'} 轮${
+          perRoundDays != null ? `(每轮约 ${perRoundDays} 天)` : ''
+        }`
+      : MEMORY_MODES.find((m) => m.key === memoryMode)?.label ?? '';
   const summaryNote = memoryNotes[memoryMode].trim();
 
   return (
@@ -380,43 +406,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
               >
                 <Ionicons name="close" size={18} color={colors.textSecondary} />
               </Pressable>
-            </View>
-
-            {/* 四步进度条:已完成步骤可点击回退 */}
-            <View style={styles.stepTabs}>
-              {STEPS.map((label, idx) => {
-                const active = idx === step;
-                const done = idx < step;
-                return (
-                  <Pressable
-                    key={label}
-                    onPress={() => {
-                      if (done) goStep(idx);
-                    }}
-                    disabled={!done || generating}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    accessibilityLabel={`第 ${idx + 1} 步 ${label}`}
-                    style={[styles.stepTab, active && styles.stepTabActive]}
-                  >
-                    <View style={[styles.stepTabNum, (active || done) && styles.stepTabNumOn]}>
-                      {done ? (
-                        <Ionicons name="checkmark" size={10} color={colors.onPrimary} />
-                      ) : (
-                        <Text style={[styles.stepTabNumText, active && styles.stepTabNumTextOn]}>
-                          {idx + 1}
-                        </Text>
-                      )}
-                    </View>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.stepTabText, active && styles.stepTabTextOn]}
-                    >
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
             </View>
 
             <ScrollView
@@ -666,6 +655,41 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
 
                           {active ? (
                             <View style={styles.modeNoteWrap}>
+                              {item.key === 'multi_round' ? (
+                                <>
+                                  <View style={styles.roundsRow}>
+                                    <Text style={styles.modeNoteLabel}>复习轮数</Text>
+                                    <View
+                                      style={[
+                                        styles.input,
+                                        styles.roundsBox,
+                                        focused === 'rounds' && styles.inputFocused,
+                                      ]}
+                                    >
+                                      <TextInput
+                                        value={roundsText}
+                                        onChangeText={setRoundsText}
+                                        onFocus={() => setFocused('rounds')}
+                                        onBlur={() => setFocused(null)}
+                                        style={[styles.numberInput, styles.fieldInput]}
+                                        keyboardType="numeric"
+                                        maxLength={2}
+                                        editable={!generating}
+                                        accessibilityLabel="复习轮数"
+                                      />
+                                      <Text style={styles.unitText}>轮</Text>
+                                    </View>
+                                    <Text style={styles.roundsHint}>
+                                      {perRoundDays != null
+                                        ? `每轮约 ${perRoundDays} 天学一遍`
+                                        : '计划天数 ÷ 轮数 = 每轮天数'}
+                                    </Text>
+                                  </View>
+                                  <Text style={styles.roundsExample}>
+                                    例:计划 30 天复习 2 轮,就是 15 天把内容学一遍,再循环一轮
+                                  </Text>
+                                </>
+                              ) : null}
                               <Text style={styles.modeNoteLabel}>额外要求 · 告诉 AI 怎么规划</Text>
                               <TextInput
                                 value={memoryNotes[item.key]}
@@ -864,58 +888,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  /** 四步进度条:当前步高亮,已完成步可点击回退 */
-  stepTabs: {
-    flexDirection: 'row',
-    gap: 4,
-    padding: 3,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceMuted,
-    marginBottom: 10,
-  },
-  stepTab: {
-    flex: 1,
-    height: 30,
-    borderRadius: radius.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 4,
-  },
-  stepTabActive: {
-    backgroundColor: colors.surface,
-    ...shadow.card,
-  },
-  stepTabNum: {
-    width: 15,
-    height: 15,
-    borderRadius: 8,
-    backgroundColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepTabNumOn: {
-    backgroundColor: colors.primary,
-  },
-  stepTabNumText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: colors.textMuted,
-  },
-  stepTabNumTextOn: {
-    color: colors.onPrimary,
-  },
-  stepTabText: {
-    flexShrink: 1,
-    fontSize: 11,
-    fontWeight: '500',
-    color: colors.textMuted,
-  },
-  stepTabTextOn: {
-    color: colors.primary,
-    fontWeight: '700',
   },
   body: {
     flexGrow: 0,
@@ -1128,6 +1100,32 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.primaryBorder,
+  },
+  /** 多轮复习:复习轮数一行 */
+  roundsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  roundsBox: {
+    width: 74,
+    height: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 0,
+    backgroundColor: colors.surface,
+  },
+  roundsHint: {
+    flex: 1,
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
+  roundsExample: {
+    fontSize: 10,
+    lineHeight: 15,
+    color: colors.textMuted,
   },
   modeNoteLabel: {
     fontSize: 11,

@@ -88,6 +88,10 @@ function parsePlan(value: unknown): RegularPlan | null {
       raw.memoryMode === 'ebbinghaus' || raw.memoryMode === 'multi_round'
         ? (raw.memoryMode as MemoryMode)
         : undefined,
+    memoryRounds:
+      typeof raw.memoryRounds === 'number' && Number.isInteger(raw.memoryRounds)
+        ? Math.max(1, Math.min(20, raw.memoryRounds))
+        : undefined,
     memoryNotes:
       typeof raw.memoryNotes === 'object' && raw.memoryNotes !== null
         ? {

@@ -33,6 +33,8 @@ export interface RegularPlan {
   dailyTip: string;
   /** 记忆模式:多轮复习 / 艾宾浩斯记忆曲线 */
   memoryMode?: MemoryMode;
+  /** 多轮复习的轮数;计划天数 ÷ 轮数 = 每轮天数(仅 multi_round 有效) */
+  memoryRounds?: number;
   /** 该记忆模式下的额外规划备注(告诉 AI 怎么规划) */
   memoryNotes?: Partial<Record<MemoryMode, string>>;
   /** 时间相关图片(课表/作息图 data URI 列表) */

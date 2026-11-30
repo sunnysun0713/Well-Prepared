@@ -25,6 +25,8 @@ export interface PlanRequest {
   scopeImages?: string[];
   /** 记忆模式:多轮复习 / 艾宾浩斯记忆曲线 */
   memoryMode?: MemoryMode;
+  /** 多轮复习的轮数;计划天数 ÷ 轮数 = 每轮天数 */
+  memoryRounds?: number;
   /** 记忆模式下的额外规划备注 */
   memoryNotes?: Partial<Record<MemoryMode, string>>;
 }
@@ -48,10 +50,14 @@ function dateText(dateKey: string): string {
 function buildUserPrompt(request: PlanRequest): string {
   const mode = request.memoryMode ?? 'multi_round';
   const modeLabel = MEMORY_MODE_LABELS[mode];
+  const rounds =
+    mode === 'multi_round' ? Math.max(1, Math.round(request.memoryRounds ?? 2)) : 0;
+  const perRoundDays =
+    rounds > 0 ? Math.max(1, Math.ceil(request.durationDays / rounds)) : 0;
   const modeStrategy =
     mode === 'ebbinghaus'
       ? '请按艾宾浩斯记忆曲线规律(第1/2/4/7/15天滚动复习)合理搭配每天的新学与复习组数'
-      : '请按多轮递进复习节奏合理分配每天的新学、巩固与复习任务组';
+      : `把学习内容分 ${rounds} 轮完整学完,每轮约 ${perRoundDays} 天(计划 ${request.durationDays} 天 ÷ ${rounds} 轮),按轮次分配每天的新学与复习任务组`;
   const extraNote = request.memoryNotes?.[mode]?.trim() ?? '';
   const timeImgCount = request.timeImages?.length ?? 0;
   const scopeImgCount = request.scopeImages?.length ?? 0;
@@ -162,6 +168,7 @@ function normalizePlan(raw: unknown, request: PlanRequest): RegularPlan {
         ? data.dailyTip.trim().slice(0, 80)
         : '按顺序完成今天的要求,保持连续打卡',
     memoryMode: request.memoryMode ?? 'multi_round',
+    memoryRounds: request.memoryRounds,
     memoryNotes: request.memoryNotes,
     timeImages: request.timeImages,
     scopeImages: request.scopeImages,
@@ -217,6 +224,7 @@ export function buildLocalPlan(request: PlanRequest): RegularPlan {
         ? '按艾宾浩斯节奏先复习到期内容,再完成今日新学'
         : '先完成新学,再按轮次复习巩固,保持连续打卡',
     memoryMode: mode,
+    memoryRounds: request.memoryRounds,
     memoryNotes: request.memoryNotes,
     timeImages: request.timeImages,
     scopeImages: request.scopeImages,
