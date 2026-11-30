@@ -21,10 +21,15 @@ interface CompatResponse {
   choices?: { message?: { content?: unknown } }[];
 }
 
-/** 纯文本对话消息(用于规律任务的学习计划生成等非视觉场景) */
+/** 对话内容部分:支持纯文本或图片 data URI */
+export type ChatContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
+/** 对话消息(用于规律任务的学习计划生成等文本/多模态场景) */
 export interface TextChatMessage {
   role: 'system' | 'user';
-  content: string;
+  content: string | ChatContentPart[];
 }
 
 /** OpenAI 兼容纯文本对话:返回模型输出的原始文本 */

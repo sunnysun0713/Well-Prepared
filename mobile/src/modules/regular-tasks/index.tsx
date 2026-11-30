@@ -9,7 +9,6 @@ import { currentDate } from './demo';
 import { PlanActionsModal } from './plan-actions-modal';
 import { PlanCard } from './plan-card';
 import { RenamePlanModal } from './rename-plan-modal';
-import { ReplanModal, type ReplanMode } from './replan-modal';
 import { isDayCompleted, isStudyDay } from './plan';
 import { StatsModal } from './stats-modal';
 import { useRegularPlans } from './store';
@@ -36,7 +35,7 @@ export function RegularTasksScreen() {
   const [statsOpen, setStatsOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
-  const [replanMode, setReplanMode] = useState<ReplanMode | null>(null);
+  const [replanOpen, setReplanOpen] = useState(false);
 
   // 每分钟刷新一次:跨零点后今日任务与打卡状态自动切换
   useEffect(() => {
@@ -192,23 +191,18 @@ export function RegularTasksScreen() {
         plan={plan}
         onClose={() => setActionsOpen(false)}
         onDelete={deletePlan}
-        onManualReset={() => {
+        onReset={() => {
           setActionsOpen(false);
-          setReplanMode('manual');
-        }}
-        onAiReset={() => {
-          setActionsOpen(false);
-          setReplanMode('ai');
+          setReplanOpen(true);
         }}
       />
-      <ReplanModal
-        visible={replanMode != null}
-        mode={replanMode ?? 'manual'}
+      <CreatePlanModal
+        visible={replanOpen}
         plan={plan}
-        onClose={() => setReplanMode(null)}
-        onApply={(next) => {
+        onClose={() => setReplanOpen(false)}
+        onCreate={(next) => {
           updatePlan(next);
-          setReplanMode(null);
+          setReplanOpen(false);
         }}
       />
       <RenamePlanModal

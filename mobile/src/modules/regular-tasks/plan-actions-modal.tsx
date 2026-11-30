@@ -16,10 +16,8 @@ interface Props {
   plan: RegularPlan | null;
   onClose: () => void;
   onDelete: (planId: string) => void;
-  /** 手动重新设置计划 */
-  onManualReset: () => void;
-  /** AI 重新规划 */
-  onAiReset: () => void;
+  /** 重新设置计划(合并手动录入与 AI 规划) */
+  onReset: () => void;
 }
 
 /** 计划设置:重新设置计划、查看计划信息并删除计划(两步确认) */
@@ -28,8 +26,7 @@ export function PlanActionsModal({
   plan,
   onClose,
   onDelete,
-  onManualReset,
-  onAiReset,
+  onReset,
 }: Props) {
   const [prevVisible, setPrevVisible] = useState(visible);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -82,38 +79,22 @@ export function PlanActionsModal({
             </View>
           </View>
 
-          {/* 重新设置计划:手动填写 / AI 规划,打卡记录保留 */}
+          {/* 重新设置计划:合并手动录入与 AI 规划,打卡记录保留 */}
           <View style={styles.resetSection}>
-            <Text style={styles.resetTitle}>重新设置计划</Text>
-            <View style={styles.resetRow}>
-              <Pressable
-                onPress={onManualReset}
-                accessibilityRole="button"
-                accessibilityLabel="手动设置计划"
-                style={({ pressed }) => [
-                  styles.resetButton,
-                  styles.resetManual,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Ionicons name="create-outline" size={16} color={colors.primary} />
-                <Text style={styles.resetManualText}>手动设置</Text>
-              </Pressable>
-              <Pressable
-                onPress={onAiReset}
-                accessibilityRole="button"
-                accessibilityLabel="AI 重新规划"
-                style={({ pressed }) => [
-                  styles.resetButton,
-                  styles.resetAi,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Ionicons name="sparkles" size={16} color={colors.onPrimary} />
-                <Text style={styles.resetAiText}>AI 规划</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.resetHint}>已有打卡记录会保留</Text>
+            <Pressable
+              onPress={onReset}
+              accessibilityRole="button"
+              accessibilityLabel="重新设置计划"
+              style={({ pressed }) => [
+                styles.resetButton,
+                styles.resetAi,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons name="options-outline" size={16} color={colors.onPrimary} />
+              <Text style={styles.resetAiText}>重新设置计划</Text>
+            </Pressable>
+            <Text style={styles.resetHint}>支持手动录入或 AI 规划,已有打卡记录会保留</Text>
           </View>
 
           {confirmDelete ? (
@@ -213,33 +194,15 @@ const styles = StyleSheet.create({
   },
   resetSection: {
     marginTop: 12,
-    gap: 8,
-  },
-  resetTitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  resetRow: {
-    flexDirection: 'row',
-    gap: 10,
+    gap: 6,
   },
   resetButton: {
-    flex: 1,
     height: 40,
     borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-  },
-  resetManual: {
-    backgroundColor: colors.primarySoft,
-  },
-  resetManualText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.primary,
+    gap: 6,
   },
   resetAi: {
     backgroundColor: colors.primary,

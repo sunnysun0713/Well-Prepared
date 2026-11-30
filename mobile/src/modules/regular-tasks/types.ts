@@ -1,5 +1,8 @@
 /** 规律任务:长期计划的数据类型。 */
 
+/** 记忆模式:多轮复习 / 艾宾浩斯记忆曲线 */
+export type MemoryMode = 'multi_round' | 'ebbinghaus';
+
 /** 计划中的一类每日任务组,如「新学」「复习」 */
 export interface RegularGroup {
   id: string;
@@ -30,6 +33,14 @@ export interface RegularPlan {
   dailyTip: string;
   /** 每天可用时长(分钟);未填写为 null */
   dailyMinutes: number | null;
+  /** 记忆模式:多轮复习 / 艾宾浩斯记忆曲线 */
+  memoryMode?: MemoryMode;
+  /** 该记忆模式下的额外规划备注(告诉 AI 怎么规划) */
+  memoryNotes?: Partial<Record<MemoryMode, string>>;
+  /** 时间相关图片(课表/作息图 data URI 列表) */
+  timeImages?: string[];
+  /** 学习范围图片(教材目录/大纲/题库图 data URI 列表) */
+  scopeImages?: string[];
   groups: RegularGroup[];
   /** 打卡记录:dateKey → groupId → 已完成组数 */
   progress: Record<string, Record<string, number>>;

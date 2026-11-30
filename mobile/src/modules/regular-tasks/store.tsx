@@ -12,7 +12,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dateKeyOf } from '@/data/tasks';
 import { demoParam, demoToday } from './demo';
 import { MAX_PROTECT_CARDS, normalizeProtection } from './plan';
-import type { RegularGroup, RegularPlan } from './types';
+import type { MemoryMode, RegularGroup, RegularPlan } from './types';
 
 /** 规律任务存档键:计划列表 + 当前选中的计划 */
 const STORAGE_KEY = 'regular-plans-v1';
@@ -88,6 +88,23 @@ function parsePlan(value: unknown): RegularPlan | null {
       typeof raw.dailyMinutes === 'number' && Number.isFinite(raw.dailyMinutes)
         ? Math.max(1, Math.min(720, Math.round(raw.dailyMinutes)))
         : null,
+    memoryMode:
+      raw.memoryMode === 'ebbinghaus' || raw.memoryMode === 'multi_round'
+        ? (raw.memoryMode as MemoryMode)
+        : undefined,
+    memoryNotes:
+      typeof raw.memoryNotes === 'object' && raw.memoryNotes !== null
+        ? {
+            multi_round: asString((raw.memoryNotes as Record<string, unknown>).multi_round).slice(0, 300),
+            ebbinghaus: asString((raw.memoryNotes as Record<string, unknown>).ebbinghaus).slice(0, 300),
+          }
+        : undefined,
+    timeImages: Array.isArray(raw.timeImages)
+      ? raw.timeImages.filter((u): u is string => typeof u === 'string' && u.length > 0)
+      : undefined,
+    scopeImages: Array.isArray(raw.scopeImages)
+      ? raw.scopeImages.filter((u): u is string => typeof u === 'string' && u.length > 0)
+      : undefined,
     groups,
     progress: parseProgress(raw.progress),
     protectCards: asInt(raw.protectCards, 0, MAX_PROTECT_CARDS, MAX_PROTECT_CARDS),

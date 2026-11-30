@@ -1,12 +1,17 @@
-import { chatCompletion } from '@/ai/openai-compat';
+import { chatCompletion, type ChatContentPart } from '@/ai/openai-compat';
 import { getProviderConfig } from '@/ai/providers';
 import { parseDateKey } from '@/data/tasks';
 import { MAX_PROTECT_CARDS, WEEKDAY_LABELS, WEEKDAY_ORDER } from './plan';
-import type { RegularGroup, RegularPlan } from './types';
+import type { MemoryMode, RegularGroup, RegularPlan } from './types';
 
-/** 创建计划时用户提供的时间情况 */
+export const MEMORY_MODE_LABELS: Record<MemoryMode, string> = {
+  multi_round: '多轮复习',
+  ebbinghaus: '艾宾浩斯记忆曲线',
+};
+
+/** 创建计划时用户提供的信息 */
 export interface PlanRequest {
-  /** 学习内容 / 目标 */
+  /** 学习范围 / 目标(文本或为空但提供了学习范围图片) */
   goal: string;
   /** 开始日期键 'YYYY-M-D' */
   startDateKey: string;
@@ -16,6 +21,14 @@ export interface PlanRequest {
   weekdays: number[];
   /** 每天可用时长(分钟);未填写为 null */
   dailyMinutes: number | null;
+  /** 时间相关图片(课表/作息图 data URI 列表) */
+  timeImages?: string[];
+  /** 学习范围图片(教材目录/大纲/题库图 data URI 列表) */
+  scopeImages?: string[];
+  /** 记忆模式:多轮复习 / 艾宾浩斯记忆曲线 */
+  memoryMode?: MemoryMode;
+  /** 记忆模式下的额外规划备注 */
+  memoryNotes?: Partial<Record<MemoryMode, string>>;
 }
 
 const SYSTEM_PROMPT =
@@ -35,11 +48,22 @@ function dateText(dateKey: string): string {
 }
 
 function buildUserPrompt(request: PlanRequest): string {
-  return `学习内容 / 目标:${request.goal}
+  const mode = request.memoryMode ?? 'multi_round';
+  const modeLabel = MEMORY_MODE_LABELS[mode];
+  const modeStrategy =
+    mode === 'ebbinghaus'
+      ? '请按艾宾浩斯记忆曲线规律(第1/2/4/7/15天滚动复习)合理搭配每天的新学与复习组数'
+      : '请按多轮递进复习节奏合理分配每天的新学、巩固与复习任务组';
+  const extraNote = request.memoryNotes?.[mode]?.trim() ?? '';
+  const timeImgCount = request.timeImages?.length ?? 0;
+  const scopeImgCount = request.scopeImages?.length ?? 0;
+
+  return `学习范围 / 目标:${request.goal || (scopeImgCount > 0 ? '请结合附带的学习范围图片提取核心学习目标与总量' : '通用学习计划')}
 开始日期:${dateText(request.startDateKey)}
 计划天数:${request.durationDays} 天
 每周学习日:${weekdaysText(request.weekdays)}
-每天可用时长:${request.dailyMinutes != null ? `${request.dailyMinutes} 分钟` : '不限'}
+每天可用时长:${request.dailyMinutes != null ? `${request.dailyMinutes} 分钟` : '不限'}${timeImgCount > 0 ? `\n时间参考图片:已附带 ${timeImgCount} 张课表/时间安排图,请结合图中空闲时间评估每天负荷` : ''}${scopeImgCount > 0 ? `\n学习范围图片:已附带 ${scopeImgCount} 张教材/大纲/范围图,请结合图中章节或题量拆分任务` : ''}
+记忆模式:${modeLabel}(${modeStrategy})${extraNote ? `\n用户额外规划要求:${extraNote}` : ''}
 
 请输出一份 JSON 计划,格式:
 {"title":"计划标题,不超过 12 个字","summary":"一句话说明计划","durationDays":${request.durationDays},"weekdays":[${request.weekdays.join(',')}],"unitLabel":"进度单位,如 词 / 页 / 课 / 题","groups":[{"label":"新学","dailyAmount":2,"unitsEach":100},{"label":"复习","dailyAmount":4,"unitsEach":50}],"dailyTip":"每天完成的要点与顺序,不超过 60 字"}
@@ -47,10 +71,28 @@ function buildUserPrompt(request: PlanRequest): string {
 要求:
 - durationDays、weekdays 与用户给出的时间情况一致;
 - groups 为 2–4 个每日任务组,label 用 2–4 个字(如 新学 / 复习 / 听课 / 练习);
-- dailyAmount 是每天需要完成的组数;unitsEach 是每组对应的进度数量(用于计算总进度),根据学习目标与计划天数合理换算;
+- dailyAmount 是每天需要完成的组数;unitsEach 是每组对应的进度数量(用于计算总进度),根据学习范围、记忆模式与计划天数合理换算;
+- 若用户填写了「用户额外规划要求」,优先遵循该要求设定组名、组数和每组数量;
 - unitLabel 与 unitsEach 的单位一致,如 词 / 页 / 课 / 题;
 - dailyTip 要具体可执行,说明每天先做什么、后做什么;
 - 只输出 JSON。`;
+}
+
+function buildUserMessageContent(request: PlanRequest): string | ChatContentPart[] {
+  const prompt = buildUserPrompt(request);
+  const timeImgs = request.timeImages ?? [];
+  const scopeImgs = request.scopeImages ?? [];
+  if (timeImgs.length === 0 && scopeImgs.length === 0) {
+    return prompt;
+  }
+  const parts: ChatContentPart[] = [{ type: 'text', text: prompt }];
+  for (const uri of timeImgs) {
+    parts.push({ type: 'image_url', image_url: { url: uri } });
+  }
+  for (const uri of scopeImgs) {
+    parts.push({ type: 'image_url', image_url: { url: uri } });
+  }
+  return parts;
 }
 
 function extractJson(text: string): unknown {
@@ -102,14 +144,15 @@ function newPlanId(): string {
 function normalizePlan(raw: unknown, request: PlanRequest): RegularPlan {
   const data = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   const titleText = typeof data.title === 'string' ? data.title.trim() : '';
-  const title = (titleText || request.goal.trim()).slice(0, 12);
+  const fallbackTitle = request.goal.trim() || '学习计划';
+  const title = (titleText || fallbackTitle).slice(0, 12);
   return {
     id: newPlanId(),
     title,
     summary:
       typeof data.summary === 'string' && data.summary.trim()
         ? data.summary.trim().slice(0, 60)
-        : `用 ${request.durationDays} 天完成「${request.goal.trim().slice(0, 16)}」`,
+        : `用 ${request.durationDays} 天完成「${fallbackTitle.slice(0, 16)}」`,
     startDateKey: request.startDateKey,
     durationDays: request.durationDays,
     weekdays: request.weekdays,
@@ -122,6 +165,10 @@ function normalizePlan(raw: unknown, request: PlanRequest): RegularPlan {
         ? data.dailyTip.trim().slice(0, 80)
         : '按顺序完成今天的要求,保持连续打卡',
     dailyMinutes: request.dailyMinutes,
+    memoryMode: request.memoryMode ?? 'multi_round',
+    memoryNotes: request.memoryNotes,
+    timeImages: request.timeImages,
+    scopeImages: request.scopeImages,
     groups: parseGroups(data.groups),
     progress: {},
     protectCards: MAX_PROTECT_CARDS,
@@ -131,7 +178,7 @@ function normalizePlan(raw: unknown, request: PlanRequest): RegularPlan {
   };
 }
 
-/** 调用内置 AI(OpenAI 兼容文本接口)生成学习计划 */
+/** 调用内置 AI(OpenAI 兼容文本/多模态接口)生成学习计划 */
 export async function generatePlanWithAi(
   request: PlanRequest,
   providerId: string,
@@ -145,7 +192,7 @@ export async function generatePlanWithAi(
     apiKey,
     [
       { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: buildUserPrompt(request) },
+      { role: 'user', content: buildUserMessageContent(request) },
     ],
     signal,
     0.4,
@@ -155,12 +202,16 @@ export async function generatePlanWithAi(
 
 /** 离线示例计划:未配置 API Key 或接口不可用时,仍可完整体验打卡与进度 */
 export function buildLocalPlan(request: PlanRequest): RegularPlan {
-  const goal = request.goal.trim();
+  const goal = request.goal.trim() || '学习计划';
   // 标题取目标的第一句,避免长句在卡片上被截断得太生硬
   const firstClause = goal.split(/[，,;；。]/)[0]?.trim() || goal;
-  const reviewAmount = request.dailyMinutes
-    ? Math.max(1, Math.round(request.dailyMinutes / 30))
-    : 2;
+  const mode = request.memoryMode ?? 'multi_round';
+  const reviewAmount =
+    mode === 'ebbinghaus'
+      ? Math.max(2, request.dailyMinutes ? Math.round(request.dailyMinutes / 20) : 3)
+      : request.dailyMinutes
+        ? Math.max(1, Math.round(request.dailyMinutes / 30))
+        : 2;
   return {
     id: newPlanId(),
     title: (firstClause || '学习计划').slice(0, 12),
@@ -169,8 +220,15 @@ export function buildLocalPlan(request: PlanRequest): RegularPlan {
     durationDays: request.durationDays,
     weekdays: request.weekdays,
     unitLabel: '组',
-    dailyTip: '先完成新学,再复习之前的内容,保持连续打卡',
+    dailyTip:
+      mode === 'ebbinghaus'
+        ? '按艾宾浩斯节奏先复习到期内容,再完成今日新学'
+        : '先完成新学,再按轮次复习巩固,保持连续打卡',
     dailyMinutes: request.dailyMinutes,
+    memoryMode: mode,
+    memoryNotes: request.memoryNotes,
+    timeImages: request.timeImages,
+    scopeImages: request.scopeImages,
     groups: [
       { id: 'group-1', label: '新学', dailyAmount: 1, unitsEach: 1 },
       { id: 'group-2', label: '复习', dailyAmount: reviewAmount, unitsEach: 1 },
