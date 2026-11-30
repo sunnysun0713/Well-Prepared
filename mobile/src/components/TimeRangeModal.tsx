@@ -14,6 +14,10 @@ interface Props {
   initialStart: string;
   /** 初始结束时间 'HH:mm';空或非法时使用 09:30 */
   initialEnd: string;
+  /** 当前是否为全天(无具体时间) */
+  isAllDay?: boolean;
+  /** 设为全天(无具体时间):展示在标题右侧的「全天」按钮 */
+  onAllDay?: () => void;
   onCancel: () => void;
   onConfirm: (start: string, end: string) => void;
 }
@@ -31,6 +35,8 @@ export function TimeRangeModal({
   subtitle,
   initialStart,
   initialEnd,
+  isAllDay = false,
+  onAllDay,
   onCancel,
   onConfirm,
 }: Props) {
@@ -70,7 +76,30 @@ export function TimeRangeModal({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <Pressable style={styles.backdrop} onPress={onCancel}>
         <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
-          <Text style={styles.title}>设置时间</Text>
+          <View style={styles.headerRow}>
+            <View style={styles.headerSide} />
+            <Text style={styles.title}>设置时间</Text>
+            <View style={[styles.headerSide, styles.headerRight]}>
+              {onAllDay ? (
+                <Pressable
+                  onPress={onAllDay}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="设为全天"
+                  style={({ pressed }) => [
+                    styles.allDayChip,
+                    isAllDay && styles.allDayChipActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={[styles.allDayDot, isAllDay && styles.allDayDotActive]} />
+                  <Text style={[styles.allDayChipText, isAllDay && styles.allDayChipTextActive]}>
+                    全天
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
           {subtitle ? (
             <Text style={styles.subtitle} numberOfLines={1}>
               {subtitle}
@@ -169,10 +198,60 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     alignItems: 'center',
   },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    alignSelf: 'stretch',
+  },
+  headerSide: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerRight: {
+    justifyContent: 'flex-end',
+  },
   title: {
     fontSize: 15,
     fontWeight: '600',
     color: '#1F2937',
+  },
+  allDayChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 22,
+    paddingHorizontal: 9,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#F9FAFB',
+  },
+  allDayChipActive: {
+    borderColor: '#C7D2FE',
+    backgroundColor: '#EEF2FF',
+  },
+  allDayDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#D1D5DB',
+  },
+  allDayDotActive: {
+    backgroundColor: ACCENT,
+  },
+  allDayChipText: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: '#6B7280',
+  },
+  allDayChipTextActive: {
+    color: ACCENT,
+    fontWeight: '600',
+  },
+  pressed: {
+    opacity: 0.55,
   },
   subtitle: {
     fontSize: 12,

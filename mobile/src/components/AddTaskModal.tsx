@@ -452,7 +452,7 @@ export function AddTaskModal({
               hitSlop={6}
               accessibilityRole="switch"
               accessibilityState={{ checked: noTime }}
-              accessibilityLabel="无具体时间"
+              accessibilityLabel="全天"
               style={({ pressed }) => [
                 styles.allDayChip,
                 noTime && styles.allDayChipActive,
@@ -461,7 +461,7 @@ export function AddTaskModal({
             >
               <View style={[styles.allDayDot, noTime && styles.allDayDotActive]} />
               <Text style={[styles.allDayChipText, noTime && styles.allDayChipTextActive]}>
-                全天 / 无具体时间
+                全天
               </Text>
             </Pressable>
           </View>
@@ -624,8 +624,16 @@ export function AddTaskModal({
         subtitle={title}
         initialStart={startTime}
         initialEnd={endTime}
+        isAllDay={noTime}
+        onAllDay={() => {
+          setNoTime(true);
+          setRemind(null);
+          setSmsRemind(null);
+          setTimeOpen(false);
+        }}
         onCancel={() => setTimeOpen(false)}
         onConfirm={(start, end) => {
+          setNoTime(false);
           setStartTime(start);
           setEndTime(end);
           setTimeOpen(false);

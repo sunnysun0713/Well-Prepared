@@ -222,6 +222,18 @@ export function TaskCard({
         subtitle={task.title}
         initialStart={task.startTime}
         initialEnd={task.endTime}
+        isAllDay={!hasTime}
+        onAllDay={() => {
+          updateTask(task.id, {
+            startTime: '',
+            endTime: '',
+            remindAdvanceMinutes: undefined,
+            remindSound: undefined,
+            smsRemindAdvanceMinutes: undefined,
+            smsRemindSound: undefined,
+          });
+          setTimeOpen(false);
+        }}
         onCancel={() => setTimeOpen(false)}
         onConfirm={(start, end) => {
           updateTask(task.id, { startTime: start, endTime: end });
