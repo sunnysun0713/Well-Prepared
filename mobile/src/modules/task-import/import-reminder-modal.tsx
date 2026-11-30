@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import type { ExtractionPreset } from '@/ai/presets';
 import { useAiSettings } from '@/ai/settings';
 import { ReminderTimeModal } from '@/components/ReminderTimeModal';
@@ -85,12 +86,23 @@ export function ImportReminderModal({ visible, preset, onClose }: Props) {
 
           <Text style={styles.label}>闹钟提醒</Text>
           <View style={styles.reminderRow}>
-            <Switch
-              value={remind != null}
-              onValueChange={(on) => setRemind(on ? (remind ?? 10) : null)}
-              trackColor={{ false: '#D1D5DB', true: '#C7D2FE' }}
-              thumbColor={remind != null ? ACCENT : '#F3F4F6'}
-            />
+            <Pressable
+              onPress={() => setRemind(remind != null ? null : 10)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: remind != null }}
+              accessibilityLabel="闹钟提醒开关"
+              style={({ pressed }) => [
+                styles.reminderIconToggle,
+                remind != null && styles.reminderIconToggleActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons
+                name={remind != null ? 'alarm' : 'alarm-outline'}
+                size={18}
+                color={remind != null ? ACCENT : '#9CA3AF'}
+              />
+            </Pressable>
             <Pressable
               style={[styles.reminderButton, remind == null && styles.reminderButtonDisabled]}
               disabled={remind == null}
@@ -105,12 +117,23 @@ export function ImportReminderModal({ visible, preset, onClose }: Props) {
 
           <Text style={styles.label}>短信提醒</Text>
           <View style={styles.reminderRow}>
-            <Switch
-              value={smsRemind != null}
-              onValueChange={(on) => setSmsRemind(on ? (smsRemind ?? 10) : null)}
-              trackColor={{ false: '#D1D5DB', true: '#C7D2FE' }}
-              thumbColor={smsRemind != null ? ACCENT : '#F3F4F6'}
-            />
+            <Pressable
+              onPress={() => setSmsRemind(smsRemind != null ? null : 10)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: smsRemind != null }}
+              accessibilityLabel="短信提醒开关"
+              style={({ pressed }) => [
+                styles.reminderIconToggle,
+                smsRemind != null && styles.reminderIconToggleActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons
+                name={smsRemind != null ? 'mail' : 'mail-outline'}
+                size={17}
+                color={smsRemind != null ? ACCENT : '#9CA3AF'}
+              />
+            </Pressable>
             <Pressable
               style={[
                 styles.reminderButton,
@@ -207,7 +230,24 @@ const styles = StyleSheet.create({
   reminderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+  },
+  reminderIconToggle: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#F9FAFB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reminderIconToggleActive: {
+    borderColor: '#C7D2FE',
+    backgroundColor: '#EEF2FF',
+  },
+  pressed: {
+    opacity: 0.55,
   },
   reminderButton: {
     flex: 1,
