@@ -436,12 +436,8 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                     >
                       {pickingTimeImg ? (
                         <ActivityIndicator size="small" color={colors.primary} />
-                      ) : (
-                        <Ionicons name="image-outline" size={14} color={colors.primary} />
-                      )}
-                      <Text style={styles.uploadChipText}>
-                        {timeImages.length > 0 ? `图片(${timeImages.length})` : '上传'}
-                      </Text>
+                      ) : null}
+                      <Text style={styles.uploadChipText}>上传图片</Text>
                     </Pressable>
                   </View>
 
@@ -578,12 +574,8 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                     >
                       {pickingScopeImg ? (
                         <ActivityIndicator size="small" color={colors.primary} />
-                      ) : (
-                        <Ionicons name="image-outline" size={14} color={colors.primary} />
-                      )}
-                      <Text style={styles.uploadChipText}>
-                        {scopeImages.length > 0 ? `图片(${scopeImages.length})` : '上传'}
-                      </Text>
+                      ) : null}
+                      <Text style={styles.uploadChipText}>上传图片</Text>
                     </Pressable>
                   </View>
 
@@ -932,16 +924,17 @@ const styles = StyleSheet.create({
   uploadChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    height: 28,
-    paddingHorizontal: 10,
-    borderRadius: radius.pill,
+    justifyContent: 'center',
+    gap: 6,
+    height: 38,
+    paddingHorizontal: 20,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.primaryBorder,
     backgroundColor: colors.primarySoft,
   },
   uploadChipText: {
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '600',
     color: colors.primary,
   },
