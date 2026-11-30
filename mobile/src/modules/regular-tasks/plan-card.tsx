@@ -5,6 +5,7 @@ import { colors, radius, shadow } from '@/theme';
 import {
   completedInGroup,
   formatDate,
+  groupTargetForDay,
   isStudyDay,
   nextStudyDay,
   planEndDateKey,
@@ -92,13 +93,14 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
         <View style={styles.groupRow}>
           {plan.groups.map((group) => {
             const groupDone = completedInGroup(plan, todayKey, group);
-            const complete = groupDone >= group.dailyAmount;
+            const target = groupTargetForDay(plan, todayKey, group);
+            const complete = groupDone >= target;
             return (
               <Pressable
                 key={group.id}
                 onPress={() => onIncrement(group.id)}
                 accessibilityRole="button"
-                accessibilityLabel={`${group.label} 已完成 ${groupDone} / ${group.dailyAmount} 组${
+                accessibilityLabel={`${group.label} 已完成 ${groupDone} / ${target} 组${
                   complete ? ',已完成' : ',点击完成一组'
                 }`}
                 style={({ pressed }) => [
@@ -117,7 +119,7 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
                   <Text
                     style={[styles.groupCountText, complete && styles.groupCountTextDone]}
                   >
-                    {groupDone}/{group.dailyAmount} 组
+                    {groupDone}/{target} 组
                   </Text>
                   {complete ? (
                     <Ionicons

@@ -74,23 +74,46 @@ export function studyDayCount(plan: RegularPlan): number {
   return count;
 }
 
-/** 计划总进度量(学习日 × 每天各组的单位数量) */
+/** 计划总进度量(学习日 × 每天各组的单位数量;个别日期按 dayTargets 调整) */
 export function totalUnits(plan: RegularPlan): number {
-  const perDay = plan.groups.reduce(
-    (sum, group) => sum + group.dailyAmount * group.unitsEach,
-    0,
-  );
-  return studyDayCount(plan) * perDay;
+  const start = parseDateKey(plan.startDateKey);
+  if (!start) return 0;
+  let units = 0;
+  for (let i = 0; i < plan.durationDays; i += 1) {
+    const date = new Date(start);
+    date.setDate(start.getDate() + i);
+    if (!isStudyDay(plan, date)) continue;
+    const key = dateKeyOf(date);
+    for (const group of plan.groups) {
+      units += groupTargetForDay(plan, key, group) * group.unitsEach;
+    }
+  }
+  return units;
 }
 
-/** 当前组已完成数(限制在 0 – 每日目标) */
+/**
+ * 某天某组的当日目标组数:
+ * 优先使用 AI 按时间图片给出的 dayTargets 调整,没有则用每组每日固定组数。
+ */
+export function groupTargetForDay(
+  plan: RegularPlan,
+  dateKey: string,
+  group: RegularGroup,
+): number {
+  const override = plan.dayTargets?.[dateKey]?.[group.id];
+  return typeof override === 'number' && Number.isFinite(override) && override >= 1
+    ? Math.min(Math.round(override), 99)
+    : group.dailyAmount;
+}
+
+/** 当前组已完成数(限制在 0 – 当日目标) */
 export function completedInGroup(
   plan: RegularPlan,
   dateKey: string,
   group: RegularGroup,
 ): number {
   const value = plan.progress[dateKey]?.[group.id] ?? 0;
-  return Math.max(0, Math.min(value, group.dailyAmount));
+  return Math.max(0, Math.min(value, groupTargetForDay(plan, dateKey, group)));
 }
 
 /** 已完成的进度量 */
@@ -101,7 +124,7 @@ export function completedUnits(plan: RegularPlan): number {
     for (const group of plan.groups) {
       const done = Math.max(
         0,
-        Math.min(byGroup[group.id] ?? 0, group.dailyAmount),
+        Math.min(byGroup[group.id] ?? 0, groupTargetForDay(plan, key, group)),
       );
       units += done * group.unitsEach;
     }
@@ -124,13 +147,13 @@ export function hasAnyProgress(plan: RegularPlan, dateKey: string): boolean {
   return plan.groups.some((group) => (byGroup[group.id] ?? 0) > 0);
 }
 
-/** 某天是否完成了全部要求 */
+/** 某天是否完成了全部要求(按当日目标组数判断) */
 export function isDayCompleted(plan: RegularPlan, dateKey: string): boolean {
   if (!isStudyDayKey(plan, dateKey)) return false;
   const byGroup = plan.progress[dateKey];
   if (!byGroup) return false;
   return plan.groups.every(
-    (group) => (byGroup[group.id] ?? 0) >= group.dailyAmount,
+    (group) => (byGroup[group.id] ?? 0) >= groupTargetForDay(plan, dateKey, group),
   );
 }
 

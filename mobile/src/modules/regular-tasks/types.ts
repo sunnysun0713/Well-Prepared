@@ -39,9 +39,13 @@ export interface RegularPlan {
   memoryNotes?: Partial<Record<MemoryMode, string>>;
   /** 时间相关图片(课表/作息图 data URI 列表) */
   timeImages?: string[];
+  /** 对时间安排的额外要求(怎么分配每天任务量) */
+  timeNote?: string;
   /** 学习范围图片(教材目录/大纲/题库图 data URI 列表) */
   scopeImages?: string[];
   groups: RegularGroup[];
+  /** 个别日期的任务量调整:dateKey → groupId → 当天组数;未列出的日期用 groups.dailyAmount */
+  dayTargets?: Record<string, Record<string, number>>;
   /** 打卡记录:dateKey → groupId → 已完成组数 */
   progress: Record<string, Record<string, number>>;
   /** 断电保护卡数量,上限 2 张;缺勤时自动消耗一张保住连续天数 */

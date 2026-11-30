@@ -11,7 +11,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dateKeyOf } from '@/data/tasks';
 import { demoParam, demoToday } from './demo';
-import { MAX_PROTECT_CARDS, normalizeProtection } from './plan';
+import { groupTargetForDay, MAX_PROTECT_CARDS, normalizeProtection } from './plan';
 import type { MemoryMode, RegularGroup, RegularPlan } from './types';
 
 /** 规律任务存档键:计划列表 + 当前选中的计划 */
@@ -45,6 +45,24 @@ function parseGroup(value: unknown): RegularGroup | null {
     dailyAmount: asInt(raw.dailyAmount, 1, 99, 1),
     unitsEach: asInt(raw.unitsEach, 1, 1_000_000, 1),
   };
+}
+
+/** 个别日期的任务量调整:dateKey → groupId → 组数 */
+function parseDayTargets(value: unknown): Record<string, Record<string, number>> | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const result: Record<string, Record<string, number>> = {};
+  for (const [key, byGroup] of Object.entries(value)) {
+    if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(key)) continue;
+    if (typeof byGroup !== 'object' || byGroup === null) continue;
+    const targets: Record<string, number> = {};
+    for (const [groupId, count] of Object.entries(byGroup)) {
+      if (typeof count === 'number' && Number.isFinite(count)) {
+        targets[groupId] = Math.max(1, Math.min(99, Math.round(count)));
+      }
+    }
+    if (Object.keys(targets).length > 0) result[key] = targets;
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 function parseProgress(value: unknown): Record<string, Record<string, number>> {
@@ -102,10 +120,12 @@ function parsePlan(value: unknown): RegularPlan | null {
     timeImages: Array.isArray(raw.timeImages)
       ? raw.timeImages.filter((u): u is string => typeof u === 'string' && u.length > 0)
       : undefined,
+    timeNote: asString(raw.timeNote).slice(0, 300) || undefined,
     scopeImages: Array.isArray(raw.scopeImages)
       ? raw.scopeImages.filter((u): u is string => typeof u === 'string' && u.length > 0)
       : undefined,
     groups,
+    dayTargets: parseDayTargets(raw.dayTargets),
     progress: parseProgress(raw.progress),
     protectCards: asInt(raw.protectCards, 0, MAX_PROTECT_CARDS, MAX_PROTECT_CARDS),
     protectRewardStreak: asInt(raw.protectRewardStreak, 0, 1_000_000, 0),
@@ -266,7 +286,7 @@ function reducer(state: StoredState, action: Action): StoredState {
           if (!group) return plan;
           const day = plan.progress[action.dateKey] ?? {};
           const current = day[action.groupId] ?? 0;
-          if (current >= group.dailyAmount) return plan;
+          if (current >= groupTargetForDay(plan, action.dateKey, group)) return plan;
           return {
             ...plan,
             progress: {
@@ -283,7 +303,7 @@ function reducer(state: StoredState, action: Action): StoredState {
           if (plan.id !== action.planId) return plan;
           const day = { ...(plan.progress[action.dateKey] ?? {}) };
           for (const group of plan.groups) {
-            day[group.id] = group.dailyAmount;
+            day[group.id] = groupTargetForDay(plan, action.dateKey, group);
           }
           return {
             ...plan,

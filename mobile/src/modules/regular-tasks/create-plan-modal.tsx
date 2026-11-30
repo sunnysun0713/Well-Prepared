@@ -38,8 +38,8 @@ interface Props {
 
 const MAX_IMAGES = 6;
 
-/** 四步向导:时间 → 学习范围 → 记忆模式 → 生成 */
-const STEPS = ['时间', '学习范围', '记忆模式', '生成'] as const;
+/** 四步向导:起始 → 学习范围 → 记忆模式 → 生成 */
+const STEPS = ['起始', '学习范围', '记忆模式', '生成'] as const;
 
 const MEMORY_MODES: {
   key: MemoryMode;
@@ -75,7 +75,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 
 /**
  * 新建 / 重新设置规律计划(四步向导):
- * 1. 时间(图片 + 起始日期/计划天数/每周几)
+ * 1. 起始(图片 + 起始日期/计划天数/每周几 + 时间安排额外要求)
  * 2. 学习范围(图片 + 范围描述)
  * 3. 记忆模式(多轮复习 / 艾宾浩斯记忆曲线,各自带额外规划备注)
  * 4. 生成(摘要确认后由 AI 规划)
@@ -89,6 +89,8 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
   const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]);
   const [timeImages, setTimeImages] = useState<string[]>([]);
   const [pickingTimeImg, setPickingTimeImg] = useState(false);
+  // 时间安排的额外要求:告诉 AI 怎么分配每天的任务量
+  const [timeNote, setTimeNote] = useState('');
 
   const [goal, setGoal] = useState('');
   const [scopeImages, setScopeImages] = useState<string[]>([]);
@@ -121,6 +123,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         setDurationText(String(plan.durationDays));
         setWeekdays(plan.weekdays.length > 0 ? [...plan.weekdays] : [1, 2, 3, 4, 5, 6, 0]);
         setTimeImages(plan.timeImages ? [...plan.timeImages] : []);
+        setTimeNote(plan.timeNote ?? '');
         setGoal(plan.title);
         setScopeImages(plan.scopeImages ? [...plan.scopeImages] : []);
         setMemoryMode(plan.memoryMode ?? 'multi_round');
@@ -134,6 +137,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         setDurationText('30');
         setWeekdays([1, 2, 3, 4, 5, 6, 0]);
         setTimeImages([]);
+        setTimeNote('');
         setGoal('');
         setScopeImages([]);
         setMemoryMode('multi_round');
@@ -283,6 +287,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
       durationDays: days,
       weekdays,
       timeImages: timeImages.length > 0 ? timeImages : undefined,
+      timeNote: timeNote.trim() || undefined,
       scopeImages: scopeImages.length > 0 ? scopeImages : undefined,
       memoryMode,
       memoryRounds: rounds,
@@ -308,8 +313,10 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         memoryRounds: generated.memoryRounds,
         memoryNotes: generated.memoryNotes,
         timeImages: generated.timeImages,
+        timeNote: generated.timeNote,
         scopeImages: generated.scopeImages,
         groups: generated.groups,
+        dayTargets: generated.dayTargets,
       });
     } else {
       onCreate(generated);
@@ -370,6 +377,7 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
     : scopeImages.length > 0
       ? `已上传 ${scopeImages.length} 张范围图片`
       : '—';
+  const summaryTimeNote = timeNote.trim();
   // 多轮复习:轮数决定每轮天数(计划天数 ÷ 轮数)
   const roundsNum = Number.parseInt(roundsText, 10);
   const perRoundDays =
@@ -420,9 +428,9 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                 <View style={styles.stepBody}>
                   <View style={styles.stepHeaderRow}>
                     <View style={styles.stepHeaderText}>
-                      <Text style={styles.stepTitle}>每天能学的时间</Text>
+                      <Text style={styles.stepTitle}>起始与学习日</Text>
                       <Text style={styles.stepHint}>
-                        有课表或作息表可以上传,AI 会按空闲时间安排负荷
+                        每周学习日是硬性要求;上传课表/作息图后,AI 会按图片分配每天任务(有的天多、有的天少)
                       </Text>
                     </View>
                     <Pressable
@@ -537,6 +545,26 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                     })}
                   </View>
 
+                  <Text style={styles.label}>额外要求(选填)</Text>
+                  <TextInput
+                    value={timeNote}
+                    onChangeText={setTimeNote}
+                    onFocus={() => setFocused('time-note')}
+                    onBlur={() => setFocused(null)}
+                    style={[
+                      styles.input,
+                      styles.timeNoteInput,
+                      styles.fieldInput,
+                      focused === 'time-note' && styles.inputFocused,
+                    ]}
+                    placeholder="告诉 AI 怎么分配时间(如:周三周四很忙少安排,周末可以多学一些)"
+                    placeholderTextColor={colors.textMuted}
+                    multiline
+                    textAlignVertical="top"
+                    maxLength={200}
+                    editable={!generating}
+                    accessibilityLabel="时间安排额外要求"
+                  />
                 </View>
               ) : null}
 
@@ -735,6 +763,9 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                       value={`${formatDate(startDate)} → ${summaryEndText}`}
                     />
                     <SummaryRow label="学习日" value={weekdayText(weekdays)} />
+                    {summaryTimeNote ? (
+                      <SummaryRow label="时间要求" value={summaryTimeNote} />
+                    ) : null}
                     <SummaryRow label="学习范围" value={summaryScope} />
                     {timeImages.length > 0 ? (
                       <SummaryRow label="时间图片" value={`${timeImages.length} 张`} />
@@ -992,6 +1023,12 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 8,
     lineHeight: 19,
+  },
+  timeNoteInput: {
+    height: 64,
+    paddingTop: 8,
+    paddingBottom: 8,
+    lineHeight: 18,
   },
   twoCol: {
     flexDirection: 'row',

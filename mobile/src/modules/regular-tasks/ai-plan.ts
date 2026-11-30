@@ -21,6 +21,8 @@ export interface PlanRequest {
   weekdays: number[];
   /** 时间相关图片(课表/作息图 data URI 列表) */
   timeImages?: string[];
+  /** 对时间安排的额外要求(怎么分配每天任务量) */
+  timeNote?: string;
   /** 学习范围图片(教材目录/大纲/题库图 data URI 列表) */
   scopeImages?: string[];
   /** 记忆模式:多轮复习 / 艾宾浩斯记忆曲线 */
@@ -59,23 +61,26 @@ function buildUserPrompt(request: PlanRequest): string {
       ? '请按艾宾浩斯记忆曲线规律(第1/2/4/7/15天滚动复习)合理搭配每天的新学与复习组数'
       : `把学习内容分 ${rounds} 轮完整学完,每轮约 ${perRoundDays} 天(计划 ${request.durationDays} 天 ÷ ${rounds} 轮),按轮次分配每天的新学与复习任务组`;
   const extraNote = request.memoryNotes?.[mode]?.trim() ?? '';
+  const timeNote = request.timeNote?.trim() ?? '';
   const timeImgCount = request.timeImages?.length ?? 0;
   const scopeImgCount = request.scopeImages?.length ?? 0;
 
   return `学习范围 / 目标:${request.goal || (scopeImgCount > 0 ? '请结合附带的学习范围图片提取核心学习目标与总量' : '通用学习计划')}
 开始日期:${dateText(request.startDateKey)}
 计划天数:${request.durationDays} 天
-每周学习日:${weekdaysText(request.weekdays)}${timeImgCount > 0 ? `\n时间参考图片:已附带 ${timeImgCount} 张课表/时间安排图,请结合图中空闲时间评估每天负荷` : ''}${scopeImgCount > 0 ? `\n学习范围图片:已附带 ${scopeImgCount} 张教材/大纲/范围图,请结合图中章节或题量拆分任务` : ''}
+每周学习日:${weekdaysText(request.weekdays)}(硬性要求:只在学习日安排任务,休息日不安排)${timeNote ? `\n用户对时间安排的额外要求:${timeNote}` : ''}${timeImgCount > 0 ? `\n时间参考图片:已附带 ${timeImgCount} 张课表/时间安排图,请结合图中空闲时间评估每天负荷` : ''}${scopeImgCount > 0 ? `\n学习范围图片:已附带 ${scopeImgCount} 张教材/大纲/范围图,请结合图中章节或题量拆分任务` : ''}
 记忆模式:${modeLabel}(${modeStrategy})${extraNote ? `\n用户额外规划要求:${extraNote}` : ''}
 
 请输出一份 JSON 计划,格式:
-{"title":"计划标题,不超过 12 个字","summary":"一句话说明计划","durationDays":${request.durationDays},"weekdays":[${request.weekdays.join(',')}],"unitLabel":"进度单位,如 词 / 页 / 课 / 题","groups":[{"label":"新学","dailyAmount":2,"unitsEach":100},{"label":"复习","dailyAmount":4,"unitsEach":50}],"dailyTip":"每天完成的要点与顺序,不超过 60 字"}
+{"title":"计划标题,不超过 12 个字","summary":"一句话说明计划","durationDays":${request.durationDays},"weekdays":[${request.weekdays.join(',')}],"unitLabel":"进度单位,如 词 / 页 / 课 / 题","groups":[{"label":"新学","dailyAmount":2,"unitsEach":100},{"label":"复习","dailyAmount":4,"unitsEach":50}],"dayAdjust":{"12-5":{"新学":1,"复习":2}},"dailyTip":"每天完成的要点与顺序,不超过 60 字"}
 
 要求:
-- durationDays、weekdays 与用户给出的时间情况一致;
+- durationDays、weekdays 与用户给出的时间情况一致;每周学习日是硬性要求,休息日不安排任务;
 - groups 为 2–4 个每日任务组,label 用 2–4 个字(如 新学 / 复习 / 听课 / 练习);
 - dailyAmount 是每天需要完成的组数;unitsEach 是每组对应的进度数量(用于计算总进度),根据学习范围、记忆模式与计划天数合理换算;
-- 若用户填写了「用户额外规划要求」,优先遵循该要求设定组名、组数和每组数量;
+- 可以根据时间参考图片和学习范围灵活分配每天的任务量:某些天更忙或少安排、某些天多安排;需要调整的日期写进可选的 dayAdjust(键为组名,日期用「M-D」),最多列 15 天,未列出的日期按 dailyAmount 执行;
+- 若为艾宾浩斯记忆曲线,复习节奏必须符合曲线(第1/2/4/7/15天),不能为了迁就每日任务量而打乱;
+- 若用户填写了「用户额外规划要求」或「时间安排的额外要求」,优先遵循;
 - unitLabel 与 unitsEach 的单位一致,如 词 / 页 / 课 / 题;
 - dailyTip 要具体可执行,说明每天先做什么、后做什么;
 - 只输出 JSON。`;
@@ -143,12 +148,56 @@ function newPlanId(): string {
   return `plan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/**
+ * AI 可选的每日任务量调整(dayAdjust):
+ * 只列出需要调整的日期,键为组名或组 id,日期支持「M-D」或「YYYY-M-D」。
+ * 未列出的日期沿用 groups.dailyAmount。
+ */
+function parseDayTargets(
+  value: unknown,
+  groups: RegularGroup[],
+  request: PlanRequest,
+): Record<string, Record<string, number>> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const start = parseDateKey(request.startDateKey);
+  const year = start ? start.getFullYear() : new Date().getFullYear();
+  const byLabel = new Map<string, string>();
+  for (const group of groups) byLabel.set(group.label, group.id);
+  const result: Record<string, Record<string, number>> = {};
+  for (const [rawKey, rawVal] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof rawVal !== 'object' || rawVal === null || Array.isArray(rawVal)) continue;
+    let key = rawKey.trim();
+    const short = /^(\d{1,2})[-/.](\d{1,2})$/.exec(key);
+    if (short) {
+      key = `${year}-${Number(short[1])}-${Number(short[2])}`;
+    } else {
+      // 统一成 dateKeyOf 的无补零格式,避免 "12-05" 与 "12-5" 对不上
+      const full = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(key);
+      if (!full) continue;
+      const month = Number(full[2]);
+      const day = Number(full[3]);
+      if (month < 1 || month > 12 || day < 1 || day > 31) continue;
+      key = `${Number(full[1])}-${month}-${day}`;
+    }
+    const targets: Record<string, number> = {};
+    for (const [rawGroup, rawCount] of Object.entries(rawVal as Record<string, unknown>)) {
+      const name = rawGroup.trim();
+      const groupId = byLabel.get(name) ?? (groups.some((g) => g.id === name) ? name : null);
+      if (!groupId || typeof rawCount !== 'number' || !Number.isFinite(rawCount)) continue;
+      targets[groupId] = Math.max(1, Math.min(99, Math.round(rawCount)));
+    }
+    if (Object.keys(targets).length > 0) result[key] = targets;
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 /** AI 返回内容 → 计划;用户填写的开始日期、天数、学习日在本地覆盖,保证与表单一致 */
 function normalizePlan(raw: unknown, request: PlanRequest): RegularPlan {
   const data = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   const titleText = typeof data.title === 'string' ? data.title.trim() : '';
   const fallbackTitle = request.goal.trim() || '学习计划';
   const title = (titleText || fallbackTitle).slice(0, 12);
+  const groups = parseGroups(data.groups);
   return {
     id: newPlanId(),
     title,
@@ -171,8 +220,10 @@ function normalizePlan(raw: unknown, request: PlanRequest): RegularPlan {
     memoryRounds: request.memoryRounds,
     memoryNotes: request.memoryNotes,
     timeImages: request.timeImages,
+    timeNote: request.timeNote,
     scopeImages: request.scopeImages,
-    groups: parseGroups(data.groups),
+    groups,
+    dayTargets: parseDayTargets(data.dayAdjust, groups, request),
     progress: {},
     protectCards: MAX_PROTECT_CARDS,
     protectRewardStreak: 0,
@@ -227,6 +278,7 @@ export function buildLocalPlan(request: PlanRequest): RegularPlan {
     memoryRounds: request.memoryRounds,
     memoryNotes: request.memoryNotes,
     timeImages: request.timeImages,
+    timeNote: request.timeNote,
     scopeImages: request.scopeImages,
     groups: [
       { id: 'group-1', label: '新学', dailyAmount: 1, unitsEach: 1 },
