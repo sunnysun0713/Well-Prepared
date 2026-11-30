@@ -22,7 +22,7 @@ const ACCENT = colors.primary;
 /** 备注最大长度,与卡片上的备注限制保持一致 */
 export const NOTE_MAX_LENGTH = 100;
 /** 文字页与来源页统一的内容高度,切换时弹窗不会一大一小 */
-const PANEL_HEIGHT = 280;
+const PANEL_HEIGHT = 200;
 
 type EditorTab = 'note' | 'source';
 
@@ -51,8 +51,8 @@ export function NoteEditorModal({
   onSave,
 }: Props) {
   const { width: windowWidth } = useWindowDimensions();
-  // 字体与字号保持原样,只把弹窗排版加宽;小屏时留出左右边距
-  const cardWidth = Math.min(400, Math.max(280, windowWidth - 48));
+  // 字体与字号保持原样,只把弹窗排版适度加宽;小屏时留出左右边距
+  const cardWidth = Math.min(350, Math.max(280, windowWidth - 48));
   const contentWidth = Math.max(220, cardWidth - 40);
   const [prevVisible, setPrevVisible] = useState(visible);
   const [draft, setDraft] = useState(value);
@@ -65,7 +65,7 @@ export function NoteEditorModal({
   // 来源分页的实际尺寸:宽度用于分页对齐,高度用于每页图片铺满
   const [pagerSize, setPagerSize] = useState(() => ({
     width: contentWidth,
-    height: 180,
+    height: 112,
   }));
   const pagerRef = useRef<ScrollViewInstance | null>(null);
 
