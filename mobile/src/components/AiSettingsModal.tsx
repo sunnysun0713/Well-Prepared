@@ -41,8 +41,8 @@ export function AiSettingsModal({ visible, onClose }: Props) {
   const [providerId, setProviderId] = useState(settings.providerId);
   const [keys, setKeys] = useState<Record<string, string>>(settings.apiKeys);
   const [customModel, setCustomModel] = useState(settings.customModel);
-  // API Key 默认密文展示,投屏演示时不泄露;点眼睛图标临时切换明文
-  const [keyVisible, setKeyVisible] = useState(false);
+  // API Key 默认密文防窥;聚焦编辑时自动显示明文,移开焦点或关闭后恢复密文
+  const [keyFocused, setKeyFocused] = useState(false);
 
   // 云同步表单状态
   const [syncUrl, setSyncUrl] = useState(syncBaseUrl());
@@ -56,7 +56,7 @@ export function AiSettingsModal({ visible, onClose }: Props) {
       setProviderId(settings.providerId);
       setKeys(settings.apiKeys);
       setCustomModel(settings.customModel);
-      setKeyVisible(false);
+      setKeyFocused(false);
       setSyncUrl(syncBaseUrl());
       setHealth({ kind: 'idle' });
     }
@@ -214,31 +214,18 @@ export function AiSettingsModal({ visible, onClose }: Props) {
                 ) : null}
 
                 <Text style={styles.label}>API Key</Text>
-                <View style={styles.keyRow}>
-                  <TextInput
-                    value={apiKey}
-                    onChangeText={(v) => setKeys((prev) => ({ ...prev, [providerId]: v }))}
-                    style={[styles.input, styles.keyInput]}
-                    placeholder="粘贴服务商提供的 API Key"
-                    placeholderTextColor="#9CA3AF"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    secureTextEntry={!keyVisible}
-                  />
-                  <Pressable
-                    style={({ pressed }) => [styles.eyeButton, pressed && styles.eyePressed]}
-                    onPress={() => setKeyVisible((v) => !v)}
-                    hitSlop={6}
-                    accessibilityRole="button"
-                    accessibilityLabel={keyVisible ? '隐藏 API Key' : '显示 API Key'}
-                  >
-                    <Ionicons
-                      name={keyVisible ? 'eye-off-outline' : 'eye-outline'}
-                      size={18}
-                      color="#6B7280"
-                    />
-                  </Pressable>
-                </View>
+                <TextInput
+                  value={apiKey}
+                  onChangeText={(v) => setKeys((prev) => ({ ...prev, [providerId]: v }))}
+                  onFocus={() => setKeyFocused(true)}
+                  onBlur={() => setKeyFocused(false)}
+                  style={styles.input}
+                  placeholder="粘贴服务商提供的 API Key"
+                  placeholderTextColor="#9CA3AF"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  secureTextEntry={!keyFocused}
+                />
                 <Text style={styles.note}>
                   不同视觉服务的 API Key 分开保存,切换服务不会互相覆盖。
                   真实接口在浏览器自测时可能受跨域限制,手机端无此问题
@@ -382,24 +369,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     fontSize: 13,
     color: '#1F2937',
-  },
-  keyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  keyInput: {
-    flex: 1,
-  },
-  eyeButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  eyePressed: {
-    opacity: 0.6,
   },
   note: {
     fontSize: 11,
