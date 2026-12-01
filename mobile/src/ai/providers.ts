@@ -7,10 +7,7 @@ const PROVIDER_CONFIGS: CompatConfig[] = [
     id: 'huawei-maas',
     label: '华为云 MaaS',
     baseUrl: 'https://api.modelarts-maas.com/openai/v1/chat/completions',
-    // 默认模型名可在 AI 设置中覆盖;实际名称以 MaaS 控制台「API 调用」页为准
     model: 'deepseek-v4.1-flash-1017',
-    customModel: true,
-    modelHint: '模型名以华为云 ModelArts Studio 控制台「API 调用」页为准,如 deepseek-v4.1-flash-1017',
   },
   {
     id: 'deepseek',

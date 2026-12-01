@@ -40,7 +40,6 @@ export function AiSettingsModal({ visible, onClose }: Props) {
   // AI 设置表单状态
   const [providerId, setProviderId] = useState(settings.providerId);
   const [keys, setKeys] = useState<Record<string, string>>(settings.apiKeys);
-  const [customModel, setCustomModel] = useState(settings.customModel);
   // API Key 默认密文防窥;聚焦编辑时自动显示明文,移开焦点或关闭后恢复密文
   const [keyFocused, setKeyFocused] = useState(false);
 
@@ -55,7 +54,6 @@ export function AiSettingsModal({ visible, onClose }: Props) {
       setTab('ai');
       setProviderId(settings.providerId);
       setKeys(settings.apiKeys);
-      setCustomModel(settings.customModel);
       setKeyFocused(false);
       setSyncUrl(syncBaseUrl());
       setHealth({ kind: 'idle' });
@@ -81,7 +79,6 @@ export function AiSettingsModal({ visible, onClose }: Props) {
     };
   }, [visible, tab]);
 
-  const activeProvider = PROVIDERS.find((p) => p.id === providerId) ?? PROVIDERS[0];
   const apiKey = keys[providerId] ?? '';
 
   const recheckSync = async () => {
@@ -101,7 +98,6 @@ export function AiSettingsModal({ visible, onClose }: Props) {
       ...settings,
       providerId,
       apiKeys,
-      customModel: customModel.trim(),
     });
     await setSyncBaseUrl(syncUrl);
     setHealth({ kind: 'idle' });
@@ -195,24 +191,6 @@ export function AiSettingsModal({ visible, onClose }: Props) {
                   })}
                 </View>
 
-                {activeProvider.customModel ? (
-                  <>
-                    <Text style={styles.label}>模型名称</Text>
-                    <TextInput
-                      value={customModel}
-                      onChangeText={setCustomModel}
-                      style={styles.input}
-                      placeholder="留空则使用默认视觉模型"
-                      placeholderTextColor="#9CA3AF"
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                    />
-                    {activeProvider.modelHint ? (
-                      <Text style={styles.note}>{activeProvider.modelHint}</Text>
-                    ) : null}
-                  </>
-                ) : null}
-
                 <Text style={styles.label}>API Key</Text>
                 <TextInput
                   value={apiKey}
@@ -226,10 +204,6 @@ export function AiSettingsModal({ visible, onClose }: Props) {
                   autoCorrect={false}
                   secureTextEntry={!keyFocused}
                 />
-                <Text style={styles.note}>
-                  不同视觉服务的 API Key 分开保存,切换服务不会互相覆盖。
-                  真实接口在浏览器自测时可能受跨域限制,手机端无此问题
-                </Text>
               </>
             ) : (
               <>
@@ -244,10 +218,6 @@ export function AiSettingsModal({ visible, onClose }: Props) {
                   autoCorrect={false}
                   keyboardType="url"
                 />
-                <Text style={styles.note}>
-                  留空表示关闭云同步,任务仅保存在本机。配置后启动时自动与云端按时间戳合并;
-                  正式环境请使用 HTTPS 地址。
-                </Text>
 
                 {statusLine ? (
                   <View style={styles.statusRow}>
@@ -369,12 +339,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     fontSize: 13,
     color: '#1F2937',
-  },
-  note: {
-    fontSize: 11,
-    color: '#9CA3AF',
-    marginTop: 8,
-    lineHeight: 16,
   },
   statusRow: {
     flexDirection: 'row',
