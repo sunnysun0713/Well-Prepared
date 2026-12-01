@@ -11,9 +11,10 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { reminderLabel } from '@/data/reminder-options';
 import { DEFAULT_REMINDER_SOUND } from '@/data/reminder-sounds';
-import { dateKeyOf, parseDateKey, type Task } from '@/data/tasks';
+import { dateKeyOf, isSameTaskIdentity, parseDateKey, type Task } from '@/data/tasks';
 import { useTasks } from '@/data/tasks-context';
 import {
+  appendTaskSource,
   getTaskSource,
   setTaskSource,
   sourceImageDataUri,
@@ -77,8 +78,8 @@ interface Props {
   onSubmit?: (task: Task, startDate: Date) => void;
   /** 导入模式:跳过当前条目 */
   onSkip?: () => void;
-  /** 导入模式:任务来自的原始图片 uri(用于来源留痕) */
-  initialSourceUri?: string;
+  /** 导入模式:任务来自的原始图片 uri(单张或同批合并的多张,用于来源留痕) */
+  initialSourceUri?: string | string[];
   onClose: () => void;
 }
 
@@ -96,7 +97,8 @@ export function AddTaskModal({
   initialSourceUri,
   onClose,
 }: Props) {
-  const { addTask, updateTask, deleteTask, getTaskDateKey } = useTasks();
+  const { addTask, updateTask, deleteTask, getTasks, getSpanTasks, getTaskDateKey } =
+    useTasks();
   const source = initialTask ?? editTask;
   const initialBaseKey = dateKeyOf(date ?? new Date());
   const [prevVisible, setPrevVisible] = useState(visible);
@@ -206,18 +208,68 @@ export function AddTaskModal({
     };
   }, [visible, editTaskId]);
 
-  // 图片导入的新任务:把原始图片压缩后加入来源列表
+  // 图片导入的新任务:若与已有任务相同,先把旧任务的来源图片放前面,再把本次导入的原始图片依次追加到下一页
   useEffect(() => {
     if (!visible || editTaskId || !initialSourceUri) return;
+    const uris = Array.isArray(initialSourceUri) ? initialSourceUri : [initialSourceUri];
+    if (uris.length === 0) return;
     let cancelled = false;
-    void sourceImageDataUri(initialSourceUri).then((dataUri) => {
-      if (cancelled || !dataUri) return;
-      setSourceImages((prev) => (prev.includes(dataUri) ? prev : [...prev, dataUri]));
-    });
+    (async () => {
+      const existingImages: string[] = [];
+      let hasExistingImport = false;
+      if (initialTask) {
+        const isSpan = initialTask.kind === 'span';
+        const candidateDateKey = isSpan
+          ? (initialTask.startDateKey ?? initialBaseKey)
+          : initialBaseKey;
+        const pool = isSpan
+          ? getSpanTasks()
+          : getTasks(parseDateKey(candidateDateKey) ?? new Date());
+        for (const existing of pool) {
+          const existingKey = isSpan
+            ? (existing.startDateKey ?? candidateDateKey)
+            : candidateDateKey;
+          if (isSameTaskIdentity(existingKey, existing, candidateDateKey, initialTask)) {
+            const saved = await getTaskSource(existing.id);
+            if (cancelled) return;
+            if (saved) {
+              if (saved.origin === 'import') hasExistingImport = true;
+              for (const img of saved.images) {
+                if (img && !existingImages.includes(img)) existingImages.push(img);
+              }
+            }
+          }
+        }
+      }
+      const converted: string[] = [...existingImages];
+      for (const uri of uris) {
+        if (!uri) continue;
+        const dataUri = await sourceImageDataUri(uri);
+        if (cancelled) return;
+        if (dataUri && !converted.includes(dataUri)) converted.push(dataUri);
+      }
+      if (cancelled || converted.length === 0) return;
+      if (hasExistingImport) setSourceOrigin('import');
+      setSourceImages((prev) => {
+        const next = [...converted];
+        for (const item of prev) {
+          if (!next.includes(item)) next.push(item);
+        }
+        return next;
+      });
+    })();
     return () => {
       cancelled = true;
     };
-  }, [visible, editTaskId, initialSourceUri]);
+  }, [
+    visible,
+    editTaskId,
+    initialSourceUri,
+    initialTask,
+    initialBaseKey,
+    getTasks,
+    getSpanTasks,
+  ]);
 
   /** 切换到跨多天时保证结束日期不早于开始日期 */
   const selectKind = (next: 'short' | 'span') => {
@@ -313,13 +365,13 @@ export function AddTaskModal({
         ? parseDateKey(startDateKey) ?? date ?? new Date()
         : parseDateKey(singleDateKey) ?? date ?? new Date();
     if (onSubmit) {
-      // 导入模式:交给调用方写入任务,弹窗由调用方负责切换到下一条
+      // 导入模式:先由调用方 addTask(若覆盖旧任务会先把旧图迁移到 task.id),再把本次新图依次追加到后面
       const startDate = startDateOf();
       const task: Task = { id: `${dateKeyOf(startDate)}-t${Date.now()}`, ...fields };
-      if (sourceImages.length > 0) {
-        void setTaskSource(task.id, sourceImages, sourceOrigin);
-      }
       onSubmit(task, startDate);
+      if (sourceImages.length > 0) {
+        void appendTaskSource(task.id, sourceImages, sourceOrigin);
+      }
       return;
     }
     if (editTask) {
@@ -329,7 +381,8 @@ export function AddTaskModal({
         fields,
         kind === 'span' ? startDateKey : singleDateKey,
       );
-      // 来源尚未读取完成时跳过,避免把已有来源误清空
+      // 来源尚未读取完成时跳过,避免把已有来源误清空;
+      // 若本次编辑覆盖了另一条重复任务,updateTask 已将旧图迁入 editTask.id,用 append 合并保留
       if (sourceLoaded) {
         void setTaskSource(editTask.id, sourceImages, sourceOrigin);
       }
@@ -339,7 +392,8 @@ export function AddTaskModal({
       const task: Task = { id: `${dateKeyOf(startDate)}-t${Date.now()}`, ...fields };
       addTask(startDate, task);
       if (sourceImages.length > 0) {
-        void setTaskSource(task.id, sourceImages, sourceOrigin);
+        // 若 addTask 覆盖了同名同时间的旧任务,旧图已先迁移到 task.id,新图依次追加在下一页
+        void appendTaskSource(task.id, sourceImages, sourceOrigin);
       }
     }
     onClose();

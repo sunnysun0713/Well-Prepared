@@ -47,7 +47,11 @@ const MAX_CONCURRENT_EXTRACTIONS = 3;
 /** 单张图片识别超时(毫秒):避免某个请求挂住导致整批一直转圈 */
 const IMAGE_EXTRACT_TIMEOUT_MS = 120_000;
 
-/** 多图合并后按相同任务去重(同一任务以最后一张图片提取到的最新信息为准) */
+/**
+ * 多图合并后按相同任务去重:
+ * - 任务信息以最后一张图片提取到的最新内容为准;
+ * - 原图与新图的来源 uri 依次合并保留(旧图在前、新图在下一页)。
+ */
 function dedupeTasks(tasks: ExtractedTask[]): ExtractedTask[] {
   const indexByKey = new Map<string, number>();
   const out: ExtractedTask[] = [];
@@ -58,12 +62,27 @@ function dedupeTasks(tasks: ExtractedTask[]): ExtractedTask[] {
       task.endDateKey ?? '',
       task.startTime,
     ].join('|');
+    const incomingUris =
+      task.sourceImageUris ?? (task.sourceImageUri ? [task.sourceImageUri] : []);
     const existingIndex = indexByKey.get(key);
     if (existingIndex != null) {
-      out[existingIndex] = task;
+      const prev = out[existingIndex];
+      const prevUris =
+        prev.sourceImageUris ?? (prev.sourceImageUri ? [prev.sourceImageUri] : []);
+      const mergedUris = [...prevUris];
+      for (const uri of incomingUris) {
+        if (uri && !mergedUris.includes(uri)) mergedUris.push(uri);
+      }
+      out[existingIndex] = {
+        ...task,
+        sourceImageUris: mergedUris.length > 0 ? mergedUris : undefined,
+      };
     } else {
       indexByKey.set(key, out.length);
-      out.push(task);
+      out.push({
+        ...task,
+        sourceImageUris: incomingUris.length > 0 ? incomingUris : undefined,
+      });
     }
   }
   return out;
@@ -316,9 +335,10 @@ export function TaskImportScreen() {
             smsRemindAdvanceMinutes: activePlan.smsRemindMinutes,
             smsRemindSound: activePlan.smsRemindSound,
           });
-          // 来源留痕:把每条任务对应的原始图片压缩后挂到任务上(失败不阻塞导入)
-          for (const { task, sourceImageUri } of committed.tasks) {
-            if (sourceImageUri) void attachImportedSource(task.id, sourceImageUri);
+          // 来源留痕:把每条任务对应的原始图片(含同批合并的多张原图)压缩后按顺序追加到任务上
+          for (const { task, sourceImageUri, sourceImageUris } of committed.tasks) {
+            const uris = sourceImageUris ?? (sourceImageUri ? [sourceImageUri] : []);
+            if (uris.length > 0) void attachImportedSource(task.id, uris);
           }
           if (committed.count > 0) {
             setLastImport({ count: committed.count, dateKey: committed.firstDateKey });

@@ -185,6 +185,85 @@ export async function setTaskSource(
   await persistStore();
 }
 
+/**
+ * 向一条任务追加来源图片(保持原有图片在前面,新图片依次排在下一页)。
+ * 若该任务原本没有来源记录,则新建。
+ */
+export async function appendTaskSource(
+  taskId: string,
+  images: string[],
+  origin: TaskSourceOrigin,
+): Promise<void> {
+  const clean = images.filter((uri) => typeof uri === 'string' && uri.length > 0);
+  if (clean.length === 0) return;
+  const current = await loadStore();
+  const existing = current.tasks[taskId];
+  const imageIds: string[] = existing ? [...existing.imageIds] : [];
+  for (const uri of clean) {
+    const id = imageIdOf(uri);
+    current.images[id] = uri;
+    if (!imageIds.includes(id)) imageIds.push(id);
+  }
+  current.tasks[taskId] = {
+    imageIds,
+    // 原任务或本次有任一来自图片导入,都标记为 import
+    origin: existing?.origin === 'import' || origin === 'import' ? 'import' : 'manual',
+    updatedAt: Date.now(),
+  };
+  await persistStore();
+}
+
+/**
+ * 新任务覆盖旧的重复任务时,把旧任务的来源图片迁移到新任务:
+ * 旧任务的照片保留在前,新任务已有的照片依次排在后面的页,并清理旧任务记录。
+ */
+export async function transferTaskSources(
+  oldTaskIds: string[],
+  newTaskId: string,
+): Promise<void> {
+  if (oldTaskIds.length === 0) return;
+  const current = await loadStore();
+  const mergedIds: string[] = [];
+  let hasImportOrigin = false;
+  let removedOld = false;
+
+  for (const oldId of oldTaskIds) {
+    if (oldId === newTaskId) continue;
+    const saved = current.tasks[oldId];
+    if (!saved) continue;
+    if (saved.origin === 'import') hasImportOrigin = true;
+    for (const imgId of saved.imageIds) {
+      if (current.images[imgId] && !mergedIds.includes(imgId)) {
+        mergedIds.push(imgId);
+      }
+    }
+    delete current.tasks[oldId];
+    removedOld = true;
+  }
+
+  if (mergedIds.length === 0 && !removedOld) return;
+
+  const existingNew = current.tasks[newTaskId];
+  if (existingNew) {
+    if (existingNew.origin === 'import') hasImportOrigin = true;
+    for (const imgId of existingNew.imageIds) {
+      if (current.images[imgId] && !mergedIds.includes(imgId)) {
+        mergedIds.push(imgId);
+      }
+    }
+  }
+
+  if (mergedIds.length > 0) {
+    current.tasks[newTaskId] = {
+      imageIds: mergedIds,
+      origin: hasImportOrigin ? 'import' : 'manual',
+      updatedAt: Date.now(),
+    };
+  }
+  collectUnusedImages(current);
+  await persistStore();
+}
+
 /** 批量删除任务时同步清理来源记录与不再被引用的图片 */
 export async function deleteTaskSources(taskIds: string[]): Promise<void> {
   if (taskIds.length === 0) return;
@@ -229,12 +308,18 @@ export function sourceImageDataUri(uri: string): Promise<string | null> {
   return promise;
 }
 
-/** 图片导入的任务:把原始图片压缩后挂到任务上 */
+/** 图片导入的任务:把原始图片(支持单张或多张)压缩后按顺序追加到任务上 */
 export async function attachImportedSource(
   taskId: string,
-  imageUri: string | undefined,
+  imageUri: string | string[] | undefined,
 ): Promise<void> {
   if (!imageUri) return;
-  const image = await sourceImageDataUri(imageUri);
-  if (image) await setTaskSource(taskId, [image], 'import');
+  const uris = Array.isArray(imageUri) ? imageUri : [imageUri];
+  const images: string[] = [];
+  for (const uri of uris) {
+    if (!uri) continue;
+    const dataUri = await sourceImageDataUri(uri);
+    if (dataUri) images.push(dataUri);
+  }
+  if (images.length > 0) await appendTaskSource(taskId, images, 'import');
 }

@@ -12,7 +12,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { cancelAllTaskReminders, cancelTaskReminder, syncTaskReminder } from '@/notifications';
 import { pullState, pushState, syncEnabled } from './sync';
-import { deleteTaskSources } from './task-sources';
+import { deleteTaskSources, transferTaskSources } from './task-sources';
 import {
   buildInitialTasks,
   buildSpanMarkers,
@@ -389,11 +389,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const addTask = useCallback(
     (date: Date, task: Task) => {
       const key = dateKeyOf(date);
-      // 若已有相同任务,先取消旧任务的提醒并清理旧来源图片
+      // 若已有相同任务,先取消旧任务的提醒,并把旧任务的来源图片迁移到新任务(新图随后依次追加在下一页)
       const duplicateIds = duplicateTaskRemovalIds(state, key, task);
       if (duplicateIds.size > 0) {
         for (const id of duplicateIds) void cancelTaskReminder(id);
-        void deleteTaskSources([...duplicateIds]);
+        void transferTaskSources([...duplicateIds], task.id);
       }
       dispatch({ type: 'ADD_TASK', dateKey: key, task });
       setUpdatedAt(Date.now());
@@ -416,7 +416,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           const duplicateIds = duplicateTaskRemovalIds(state, targetKey, updated);
           if (duplicateIds.size > 0) {
             for (const dupId of duplicateIds) void cancelTaskReminder(dupId);
-            void deleteTaskSources([...duplicateIds]);
+            void transferTaskSources([...duplicateIds], id);
           }
           if (current.kind === 'span' && !isSpanTask(updated)) {
             void cancelTaskReminder(`${id}-start`);

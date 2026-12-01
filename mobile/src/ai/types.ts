@@ -14,6 +14,8 @@ export interface ExtractedTask {
   note?: string;
   /** 提取这条任务时使用的原始图片 uri;仅用于任务来源留痕 */
   sourceImageUri?: string;
+  /** 同批次多张图片提取出相同任务时,按顺序合并保留的所有来源图片 uri */
+  sourceImageUris?: string[];
 }
 
 /** 可编辑的导入条目:勾选 + 各字段文案(导入时统一归一化) */
@@ -28,6 +30,8 @@ export interface ImportDraft {
   note: string;
   /** 来源图片原始 uri;导入时压缩留痕 */
   sourceImageUri?: string;
+  /** 同批次合并的所有来源图片原始 uri */
+  sourceImageUris?: string[];
 }
 
 /** 模型原始输出条目:日期/时间尚未归一化,允许相对表达(明天、下午3点等) */
