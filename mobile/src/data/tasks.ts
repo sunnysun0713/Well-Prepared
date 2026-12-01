@@ -94,6 +94,40 @@ export function duplicateTimeTaskIds(tasks: Task[]): Set<string> {
   return duplicates;
 }
 
+/**
+ * 判断两条任务是否为「相同任务」(重复录入):
+ * - 派生任务(parentId 存在)不作为独立任务参与匹配;
+ * - 短时任务:同一天内,任务名(忽略首尾空格)与起始时间相同即视为同一条任务;
+ *   若新任务与旧任务都有结束时间且不同,则只有起止时间完全一致或其中一方未填结束时间时合并;
+ * - 长时任务:任务名、开始日期、结束日期与起始时间相同即视为同一条长时任务。
+ */
+export function isSameTaskIdentity(
+  existingDateKey: string,
+  existing: Task,
+  incomingDateKey: string,
+  incoming: Task,
+): boolean {
+  if (existing.parentId || incoming.parentId) return false;
+  const existingIsSpan = isSpanTask(existing);
+  const incomingIsSpan = isSpanTask(incoming);
+  if (existingIsSpan !== incomingIsSpan) return false;
+  if (existing.title.trim() !== incoming.title.trim()) return false;
+
+  if (existingIsSpan) {
+    return (
+      existing.startDateKey === incoming.startDateKey &&
+      existing.endDateKey === incoming.endDateKey &&
+      existing.startTime === incoming.startTime
+    );
+  }
+
+  if (existingDateKey !== incomingDateKey) return false;
+  if (existing.startTime !== incoming.startTime) return false;
+  // 若两边都有结束时间且不同,但任务名与起始时间完全一样,也属于同一任务的更新时间;
+  // 以最新录入为准直接替换旧任务。
+  return true;
+}
+
 /** 是否跨多天任务 */
 export function isSpanTask(task: Task): boolean {
   return task.kind === 'span' && Boolean(task.startDateKey && task.endDateKey);

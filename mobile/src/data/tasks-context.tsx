@@ -13,7 +13,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { cancelAllTaskReminders, cancelTaskReminder, syncTaskReminder } from '@/notifications';
 import { pullState, pushState, syncEnabled } from './sync';
 import { deleteTaskSources } from './task-sources';
-import { buildInitialTasks, buildSpanMarkers, dateKeyOf, isSpanTask, migrateSpanMarkers, type Task, type TasksState } from './tasks';
+import {
+  buildInitialTasks,
+  buildSpanMarkers,
+  dateKeyOf,
+  isSameTaskIdentity,
+  isSpanTask,
+  migrateSpanMarkers,
+  type Task,
+  type TasksState,
+} from './tasks';
 
 /** 本地存档键;数据结构变化时改版本号,避免读到旧格式 */
 const STORAGE_KEY = 'tasks-state-v1';
@@ -64,14 +73,49 @@ function taskRemovalIds(state: TasksState, ids: string[]): Set<string> {
   return removeIds;
 }
 
+/**
+ * 查找 state 中与新任务相同的已有任务 id(含其派生的开始/结束标记 id)。
+ * 录入重复任务时以最新为准,先把旧任务整组移除再写入新任务。
+ */
+function duplicateTaskRemovalIds(
+  state: TasksState,
+  incomingDateKey: string,
+  incoming: Task,
+): Set<string> {
+  const matchedRoots: string[] = [];
+  for (const [key, tasks] of Object.entries(state)) {
+    for (const existing of tasks) {
+      if (existing.id === incoming.id) continue;
+      if (isSameTaskIdentity(key, existing, incomingDateKey, incoming)) {
+        matchedRoots.push(existing.id);
+      }
+    }
+  }
+  if (matchedRoots.length === 0) return new Set<string>();
+  return taskRemovalIds(state, matchedRoots);
+}
+
 function reducer(state: TasksState, action: Action): TasksState {
   switch (action.type) {
     case 'REPLACE':
       return action.state;
     case 'ADD_TASK': {
+      // 检测到相同任务时以最新录入为准,先移除旧的重复任务(含派生标记)
+      const duplicateIds = duplicateTaskRemovalIds(state, action.dateKey, action.task);
+      const cleaned: TasksState =
+        duplicateIds.size > 0
+          ? Object.fromEntries(
+              Object.entries(state)
+                .map(
+                  ([key, tasks]) =>
+                    [key, tasks.filter((t) => !duplicateIds.has(t.id))] as const,
+                )
+                .filter(([, tasks]) => tasks.length > 0),
+            )
+          : state;
       let next: TasksState = {
-        ...state,
-        [action.dateKey]: [...(state[action.dateKey] ?? []), action.task],
+        ...cleaned,
+        [action.dateKey]: [...(cleaned[action.dateKey] ?? []), action.task],
       };
       // 长时任务同时生成开始日 / 结束日的短时任务
       if (isSpanTask(action.task)) next = withMarkers(next, action.task);
@@ -91,8 +135,21 @@ function reducer(state: TasksState, action: Action): TasksState {
       }
       if (!current || sourceKey === null) return state;
       const updated: Task = { ...current, ...patch };
+      const targetKey = moveToDateKey ?? sourceKey;
+      // 编辑后若与其它已有任务变成相同任务,同样以最新修改为准移除旧重复任务
+      const duplicateIds = duplicateTaskRemovalIds(state, targetKey, updated);
       // 长时任务改名 / 改期 / 改时间时,旧派生任务先移除,保存后重新生成
       let next: TasksState = current.kind === 'span' ? withoutMarkers(state, id) : { ...state };
+      if (duplicateIds.size > 0) {
+        next = Object.fromEntries(
+          Object.entries(next)
+            .map(
+              ([key, tasks]) =>
+                [key, tasks.filter((t) => !duplicateIds.has(t.id))] as const,
+            )
+            .filter(([, tasks]) => tasks.length > 0),
+        );
+      }
       // 起始日期变化(仅跨多天任务)时把任务移到新的日期分组
       if (moveToDateKey && moveToDateKey !== sourceKey) {
         const remain = (next[sourceKey] ?? []).filter((t) => t.id !== id);
@@ -329,13 +386,22 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     [state],
   );
 
-  const addTask = useCallback((date: Date, task: Task) => {
-    const key = dateKeyOf(date);
-    dispatch({ type: 'ADD_TASK', dateKey: key, task });
-    setUpdatedAt(Date.now());
-    // 有提醒时排程本地通知(长时任务排程到派生的开始/结束任务)
-    syncTaskOrSpanReminders(key, task);
-  }, []);
+  const addTask = useCallback(
+    (date: Date, task: Task) => {
+      const key = dateKeyOf(date);
+      // 若已有相同任务,先取消旧任务的提醒并清理旧来源图片
+      const duplicateIds = duplicateTaskRemovalIds(state, key, task);
+      if (duplicateIds.size > 0) {
+        for (const id of duplicateIds) void cancelTaskReminder(id);
+        void deleteTaskSources([...duplicateIds]);
+      }
+      dispatch({ type: 'ADD_TASK', dateKey: key, task });
+      setUpdatedAt(Date.now());
+      // 有提醒时排程本地通知(长时任务排程到派生的开始/结束任务)
+      syncTaskOrSpanReminders(key, task);
+    },
+    [state],
+  );
 
   const updateTask = useCallback(
     (id: string, patch: Partial<Omit<Task, 'id'>>, moveToDateKey?: string) => {
@@ -346,11 +412,17 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         const current = tasks.find((t) => t.id === id);
         if (current) {
           const updated: Task = { ...current, ...patch };
+          const targetKey = moveToDateKey ?? key;
+          const duplicateIds = duplicateTaskRemovalIds(state, targetKey, updated);
+          if (duplicateIds.size > 0) {
+            for (const dupId of duplicateIds) void cancelTaskReminder(dupId);
+            void deleteTaskSources([...duplicateIds]);
+          }
           if (current.kind === 'span' && !isSpanTask(updated)) {
             void cancelTaskReminder(`${id}-start`);
             void cancelTaskReminder(`${id}-end`);
           }
-          syncTaskOrSpanReminders(moveToDateKey ?? key, updated);
+          syncTaskOrSpanReminders(targetKey, updated);
           break;
         }
       }

@@ -47,22 +47,26 @@ const MAX_CONCURRENT_EXTRACTIONS = 3;
 /** 单张图片识别超时(毫秒):避免某个请求挂住导致整批一直转圈 */
 const IMAGE_EXTRACT_TIMEOUT_MS = 120_000;
 
-/** 多图合并后按内容去重,避免重复截图/重叠内容生成重复任务 */
+/** 多图合并后按相同任务去重(同一任务以最后一张图片提取到的最新信息为准) */
 function dedupeTasks(tasks: ExtractedTask[]): ExtractedTask[] {
-  const seen = new Set<string>();
-  return tasks.filter((task) => {
+  const indexByKey = new Map<string, number>();
+  const out: ExtractedTask[] = [];
+  for (const task of tasks) {
     const key = [
-      task.title,
+      task.title.trim(),
       task.dateKey,
       task.endDateKey ?? '',
       task.startTime,
-      task.endTime,
-      task.note ?? '',
     ].join('|');
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex != null) {
+      out[existingIndex] = task;
+    } else {
+      indexByKey.set(key, out.length);
+      out.push(task);
+    }
+  }
+  return out;
 }
 
 /** 任务载入模块主界面:选图/拍照 + 预览 + AI 提取任务 */
