@@ -29,7 +29,11 @@ import { ExtraRequirementsModal } from './extra-requirements-modal';
 import { ImportConfirmModal } from './import-confirm-modal';
 import { PresetModal } from './preset-modal';
 import { linkAbort } from './request-timeout';
-import { startImportBackgroundService, stopImportBackgroundService } from './background';
+import {
+  runWithImportBackgroundService,
+  stopImportBackgroundService,
+  updateImportBackgroundProgress,
+} from './background';
 import { useImportSession } from './session';
 
 /** 导入模式选项:自动直接写入 / 手动弹窗确认 */
@@ -213,116 +217,123 @@ export function TaskImportScreen() {
         ? `${preset.prompt}\n用户对本批图片的附加要求(优先遵循):${extra}`
         : preset.prompt;
 
-      // 识别期间挂前台服务:切到后台/锁屏后系统不会冻结进程,识别与自动导入可以继续
-      await startImportBackgroundService(images.length);
-
       // 整批共用一个「今天」,跨午夜时各图片的相对日期保持一致
       const today = new Date();
       const results: ExtractedTask[][] = [];
       const failures: string[] = [];
       let nextIndex = 0;
+      let finishedCount = 0;
 
-      // 每个 worker 依次领取下一张图片;单张失败只记录,不影响其它图片
-      const worker = async () => {
-        while (!controller.signal.aborted) {
-          const index = nextIndex;
-          nextIndex += 1;
-          if (index >= images.length) return;
+      // 识别与自动导入全部放进前台服务(HeadlessJS + WakeLock)中运行:
+      // 手机息屏/锁屏后 CPU 与网络不被冻结,识别完成后直接写入任务
+      await runWithImportBackgroundService(images.length, async () => {
+        // 每个 worker 依次领取下一张图片;单张失败只记录,不影响其它图片
+        const worker = async () => {
+          while (!controller.signal.aborted) {
+            const index = nextIndex;
+            nextIndex += 1;
+            if (index >= images.length) return;
 
-          let attempt = 0;
-          for (;;) {
-            const request = linkAbort(controller.signal, IMAGE_EXTRACT_TIMEOUT_MS);
-            try {
-              results[index] = await extractTasksFromImage(
-                provider,
-                apiKey,
-                images[index],
-                prompt,
-                request.signal,
-                today,
-              );
-              request.cleanup();
-              setDoneCount((count) => count + 1);
-              break;
-            } catch (e) {
-              const timedOut = request.timedOut();
-              request.cleanup();
-              if (controller.signal.aborted) return;
-              const message = e instanceof Error ? e.message : '识别失败';
-              // 切后台/网络波动导致的连接失败,回前台后自动重试一次
-              const retryable = !timedOut && /网络|network|fetch/i.test(message);
-              if (retryable && attempt === 0) {
-                attempt += 1;
-                await new Promise((resolve) => setTimeout(resolve, 1000));
+            let attempt = 0;
+            for (;;) {
+              const request = linkAbort(controller.signal, IMAGE_EXTRACT_TIMEOUT_MS);
+              try {
+                results[index] = await extractTasksFromImage(
+                  provider,
+                  apiKey,
+                  images[index],
+                  prompt,
+                  request.signal,
+                  today,
+                );
+                request.cleanup();
+                finishedCount += 1;
+                setDoneCount(finishedCount);
+                void updateImportBackgroundProgress(finishedCount, images.length);
+                break;
+              } catch (e) {
+                const timedOut = request.timedOut();
+                request.cleanup();
                 if (controller.signal.aborted) return;
-                continue;
+                const message = e instanceof Error ? e.message : '识别失败';
+                // 切后台/网络波动导致的连接失败,自动重试一次
+                const retryable = !timedOut && /网络|network|fetch/i.test(message);
+                if (retryable && attempt === 0) {
+                  attempt += 1;
+                  await new Promise((resolve) => setTimeout(resolve, 1000));
+                  if (controller.signal.aborted) return;
+                  continue;
+                }
+                finishedCount += 1;
+                setDoneCount(finishedCount);
+                void updateImportBackgroundProgress(finishedCount, images.length);
+                failures.push(
+                  timedOut
+                    ? `第 ${index + 1} 张识别超时`
+                    : `第 ${index + 1} 张:${message}`,
+                );
+                break;
               }
-              failures.push(
-                timedOut
-                  ? `第 ${index + 1} 张识别超时`
-                  : `第 ${index + 1} 张:${message}`,
-              );
-              break;
             }
           }
-        }
-      };
-      await Promise.all(
-        Array.from(
-          { length: Math.min(MAX_CONCURRENT_EXTRACTIONS, images.length) },
-          () => worker(),
-        ),
-      );
-
-      if (controller.signal.aborted) {
-        setImportNote('已取消本次识别');
-        return;
-      }
-
-      const succeeded = images.length - failures.length;
-      if (succeeded === 0) {
-        setError(`全部 ${images.length} 张图片识别失败:${failures[0] ?? '请稍后重试'}`);
-        return;
-      }
-      if (failures.length > 0) {
-        setError(`${failures.length} 张图片识别失败(${failures[0]}),已处理其余 ${succeeded} 张`);
-      }
-      const tasks = dedupeTasks(results.flatMap((list) => list ?? []));
-      const activePlan = {
-        remindMinutes: preset.remindMinutes ?? null,
-        remindSound: preset.remindSound || DEFAULT_REMINDER_SOUND,
-        smsRemindMinutes: preset.smsRemindMinutes ?? null,
-        smsRemindSound: preset.smsRemindSound || DEFAULT_REMINDER_SOUND,
-      };
-      // 自动导入模式:直接归一化写入,自动套用当前模板配置的规划提醒
-      if (settings.autoImport) {
-        const committed = commitImport(draftsOf(tasks, today), addTask, {
-          remindAdvanceMinutes: activePlan.remindMinutes,
-          remindSound: activePlan.remindSound,
-          smsRemindAdvanceMinutes: activePlan.smsRemindMinutes,
-          smsRemindSound: activePlan.smsRemindSound,
-        });
-        // 来源留痕:把每条任务对应的原始图片压缩后挂到任务上(失败不阻塞导入)
-        for (const { task, sourceImageUri } of committed.tasks) {
-          if (sourceImageUri) void attachImportedSource(task.id, sourceImageUri);
-        }
-        if (committed.count > 0) {
-          setLastImport({ count: committed.count, dateKey: committed.firstDateKey });
-        }
-        setImportNote(
-          committed.count > 0
-            ? `已自动导入 ${committed.count} 条任务,点击查看`
-            : '没有识别到可导入的任务',
+        };
+        await Promise.all(
+          Array.from(
+            { length: Math.min(MAX_CONCURRENT_EXTRACTIONS, images.length) },
+            () => worker(),
+          ),
         );
-        return;
-      }
-      if (tasks.length === 0) {
-        setImportNote('没有识别到可导入的任务');
-        return;
-      }
-      setResult(tasks);
-      setResultPlan(activePlan);
-      setResultOpen(true);
+
+        if (controller.signal.aborted) {
+          setImportNote('已取消本次识别');
+          return;
+        }
+
+        const succeeded = images.length - failures.length;
+        if (succeeded === 0) {
+          setError(`全部 ${images.length} 张图片识别失败:${failures[0] ?? '请稍后重试'}`);
+          return;
+        }
+        if (failures.length > 0) {
+          setError(`${failures.length} 张图片识别失败(${failures[0]}),已处理其余 ${succeeded} 张`);
+        }
+        const tasks = dedupeTasks(results.flatMap((list) => list ?? []));
+        const activePlan = {
+          remindMinutes: preset.remindMinutes ?? null,
+          remindSound: preset.remindSound || DEFAULT_REMINDER_SOUND,
+          smsRemindMinutes: preset.smsRemindMinutes ?? null,
+          smsRemindSound: preset.smsRemindSound || DEFAULT_REMINDER_SOUND,
+        };
+        // 自动导入模式:直接归一化写入,自动套用当前模板配置的规划提醒
+        if (settings.autoImport) {
+          const committed = commitImport(draftsOf(tasks, today), addTask, {
+            remindAdvanceMinutes: activePlan.remindMinutes,
+            remindSound: activePlan.remindSound,
+            smsRemindAdvanceMinutes: activePlan.smsRemindMinutes,
+            smsRemindSound: activePlan.smsRemindSound,
+          });
+          // 来源留痕:把每条任务对应的原始图片压缩后挂到任务上(失败不阻塞导入)
+          for (const { task, sourceImageUri } of committed.tasks) {
+            if (sourceImageUri) void attachImportedSource(task.id, sourceImageUri);
+          }
+          if (committed.count > 0) {
+            setLastImport({ count: committed.count, dateKey: committed.firstDateKey });
+          }
+          setImportNote(
+            committed.count > 0
+              ? `已自动导入 ${committed.count} 条任务,点击查看`
+              : '没有识别到可导入的任务',
+          );
+          return;
+        }
+        if (tasks.length === 0) {
+          setImportNote('没有识别到可导入的任务');
+          return;
+        }
+        setResult(tasks);
+        setResultPlan(activePlan);
+        setResultOpen(true);
+      });
     } catch (e) {
       if (controller.signal.aborted) {
         setImportNote('已取消本次识别');
