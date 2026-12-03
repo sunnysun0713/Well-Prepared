@@ -55,11 +55,14 @@ export function DayTasksPanel({
       <View style={styles.headerRow}>
         <View style={styles.titleRow}>
           <Text style={styles.title}>
-            {date.getMonth() + 1}月{date.getDate()}日 代办
+            {date.getMonth() + 1}月{date.getDate()}日
           </Text>
-          <View style={styles.countPill}>
-            <Text style={styles.countText}>{spanOpen ? spanTasks.length : tasks.length}</Text>
-          </View>
+          {selectionMode ? null : (
+            <TaskViewSwitch
+              value={spanOpen ? 'span' : 'day'}
+              onChange={(next) => setSpanOpen(next === 'span')}
+            />
+          )}
         </View>
         {selectionMode ? null : (
           <Pressable
@@ -74,13 +77,6 @@ export function DayTasksPanel({
           </Pressable>
         )}
       </View>
-      {selectionMode ? null : (
-        <TaskViewSwitch
-          value={spanOpen ? 'span' : 'day'}
-          onChange={(next) => setSpanOpen(next === 'span')}
-          style={styles.viewSwitch}
-        />
-      )}
       {spanOpen ? (
         <SpanRemainingPanel tasks={spanTasks} onPressTask={setEditingSpan} />
       ) : tasks.length === 0 ? (
@@ -139,21 +135,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.text,
   },
-  countPill: {
-    minWidth: 22,
-    height: 20,
-    paddingHorizontal: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  countText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
   addButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -168,10 +149,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: colors.onPrimary,
-  },
-  viewSwitch: {
-    alignSelf: 'flex-start',
-    marginBottom: 10,
   },
   pressed: {
     opacity: 0.7,
