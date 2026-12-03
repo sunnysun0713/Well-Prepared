@@ -29,9 +29,15 @@ import { DateRangeModal } from './DateRangeModal';
 import { DatePickerModal } from './DatePickerModal';
 import { NoteEditorModal, NOTE_MAX_LENGTH } from './NoteEditorModal';
 import { ReminderTimeModal } from './ReminderTimeModal';
+import { SegmentedSwitch, type SegmentedOption } from './SegmentedSwitch';
 import { TimeRangeModal } from './TimeRangeModal';
 
 const ACCENT = '#4F46E5';
+
+const KIND_OPTIONS: readonly SegmentedOption<'short' | 'span'>[] = [
+  { value: 'short', label: '短时任务', icon: 'time-outline' },
+  { value: 'span', label: '长时任务', icon: 'calendar-outline' },
+];
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** 日期键展示:同年省略年份,跨年显示完整年份 */
@@ -415,28 +421,12 @@ export function AddTaskModal({
           >
           {/* 编辑模式已确定任务类型,不再提供短时/长时切换,只保留当前类型的设置 */}
           {!editTask && !lockKind ? (
-            <View style={styles.segment}>
-              <Pressable
-                onPress={() => selectKind('short')}
-                style={[styles.segmentItem, kind === 'short' && styles.segmentItemActive]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: kind === 'short' }}
-              >
-                <Text style={[styles.segmentText, kind === 'short' && styles.segmentTextActive]}>
-                  短时任务
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => selectKind('span')}
-                style={[styles.segmentItem, kind === 'span' && styles.segmentItemActive]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: kind === 'span' }}
-              >
-                <Text style={[styles.segmentText, kind === 'span' && styles.segmentTextActive]}>
-                  长时任务
-                </Text>
-              </Pressable>
-            </View>
+            <SegmentedSwitch
+              value={kind}
+              options={KIND_OPTIONS}
+              onChange={selectKind}
+              style={styles.kindSwitch}
+            />
           ) : null}
 
           <Text style={styles.label}>任务名</Text>
@@ -867,33 +857,8 @@ const styles = StyleSheet.create({
   noteIconPressed: {
     opacity: 0.5,
   },
-  segment: {
-    flexDirection: 'row',
-    backgroundColor: '#F3F4F6',
-    borderRadius: 10,
-    padding: 3,
-    gap: 3,
+  kindSwitch: {
     marginTop: 2,
-  },
-  segmentItem: {
-    flex: 1,
-    height: 32,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentItemActive: {
-    backgroundColor: '#FFFFFF',
-    boxShadow: '0 1px 2px rgba(17, 24, 39, 0.08)',
-  },
-  segmentText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#6B7280',
-  },
-  segmentTextActive: {
-    color: ACCENT,
-    fontWeight: '600',
   },
   fieldBox: {
     height: 40,

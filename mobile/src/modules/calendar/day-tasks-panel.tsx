@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AddTaskModal } from '@/components/AddTaskModal';
-import { ChipButton } from '@/components/ChipButton';
 import { SpanRemainingPanel } from '@/components/SpanRemainingPanel';
 import { TaskCard } from '@/components/TaskCard';
+import { TaskViewSwitch } from '@/components/TaskViewSwitch';
 import { duplicateTimeTaskIds, type Task } from '@/data/tasks';
 import { useTasks } from '@/data/tasks-context';
 import { colors, radius } from '@/theme';
@@ -58,15 +58,8 @@ export function DayTasksPanel({
             {date.getMonth() + 1}月{date.getDate()}日 代办
           </Text>
           <View style={styles.countPill}>
-            <Text style={styles.countText}>{tasks.length}</Text>
+            <Text style={styles.countText}>{spanOpen ? spanTasks.length : tasks.length}</Text>
           </View>
-          <ChipButton
-            icon="time-outline"
-            label="长时任务"
-            active={spanOpen}
-            expandable
-            onPress={() => setSpanOpen((open) => !open)}
-          />
         </View>
         {selectionMode ? null : (
           <Pressable
@@ -81,10 +74,16 @@ export function DayTasksPanel({
           </Pressable>
         )}
       </View>
+      {selectionMode ? null : (
+        <TaskViewSwitch
+          value={spanOpen ? 'span' : 'day'}
+          onChange={(next) => setSpanOpen(next === 'span')}
+          style={styles.viewSwitch}
+        />
+      )}
       {spanOpen ? (
         <SpanRemainingPanel tasks={spanTasks} onPressTask={setEditingSpan} />
-      ) : null}
-      {tasks.length === 0 ? (
+      ) : tasks.length === 0 ? (
         <View style={styles.empty}>
           <Ionicons name="sunny-outline" size={28} color={colors.textMuted} />
           <Text style={styles.emptyTitle}>当天暂无代办事项</Text>
@@ -169,6 +168,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: colors.onPrimary,
+  },
+  viewSwitch: {
+    marginBottom: 10,
   },
   pressed: {
     opacity: 0.7,

@@ -15,9 +15,9 @@ import { duplicateTimeTaskIds, parseDateKey, type Task } from '@/data/tasks';
 import { useModuleNav } from '@/modules/navigation';
 import { AddTaskModal } from '@/components/AddTaskModal';
 import { BatchSelectionBar } from '@/components/BatchSelectionBar';
-import { ChipButton } from '@/components/ChipButton';
 import { SpanRemainingPanel } from '@/components/SpanRemainingPanel';
 import { TaskCard } from '@/components/TaskCard';
+import { TaskViewSwitch } from '@/components/TaskViewSwitch';
 import { colors, radius, shadow } from '@/theme';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -233,49 +233,50 @@ export function DailyTasksScreen() {
       <Animated.View style={[styles.body, { transform: [{ translateX: slide }] }]}>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
           <View style={styles.sectionRow}>
-            <View style={styles.sectionTitleRow}>
-              <Text style={styles.sectionLabel}>当日任务</Text>
-              <ChipButton
-                icon="time-outline"
-                label="长时任务"
-                active={spanOpen}
-                expandable
-                onPress={() => setSpanOpen((open) => !open)}
-              />
-            </View>
+            <Text style={styles.sectionLabel}>{spanOpen ? '长时任务' : '当日任务'}</Text>
             <Text style={styles.sectionCount}>
-              {isTodaySelected && tasks.length > 0
-                ? `已过 ${doneCount} / 共 ${tasks.length}`
-                : `共 ${tasks.length} 项`}
+              {spanOpen
+                ? `共 ${spanTasks.length} 项`
+                : isTodaySelected && tasks.length > 0
+                  ? `已过 ${doneCount} / 共 ${tasks.length}`
+                  : `共 ${tasks.length} 项`}
             </Text>
           </View>
+          {selectedIds === null ? (
+            <TaskViewSwitch
+              value={spanOpen ? 'span' : 'day'}
+              onChange={(next) => setSpanOpen(next === 'span')}
+              style={styles.viewSwitch}
+            />
+          ) : null}
           {spanOpen ? (
             <SpanRemainingPanel tasks={spanTasks} onPressTask={setEditingSpan} />
-          ) : null}
-          <View style={styles.list}>
-            {tasks.map((t) => (
-              <TaskCard
-                key={t.id}
-                task={t}
-                past={isTodaySelected && t.endTime !== '' && t.endTime < nowHM}
-                timeConflict={conflictIds.has(t.id)}
-                onJumpToDate={jumpToDate}
-                onLongPress={() => enterSelection(t.id)}
-                selectionMode={selectedIds !== null}
-                selected={selectedIds?.has(t.id) ?? false}
-                onToggleSelect={() => toggleSelection(t.id)}
-              />
-            ))}
-            {tasks.length === 0 && (
-              <View style={styles.empty}>
-                <View style={styles.emptyIcon}>
-                  <Ionicons name="sunny-outline" size={28} color={colors.primary} />
+          ) : (
+            <View style={styles.list}>
+              {tasks.map((t) => (
+                <TaskCard
+                  key={t.id}
+                  task={t}
+                  past={isTodaySelected && t.endTime !== '' && t.endTime < nowHM}
+                  timeConflict={conflictIds.has(t.id)}
+                  onJumpToDate={jumpToDate}
+                  onLongPress={() => enterSelection(t.id)}
+                  selectionMode={selectedIds !== null}
+                  selected={selectedIds?.has(t.id) ?? false}
+                  onToggleSelect={() => toggleSelection(t.id)}
+                />
+              ))}
+              {tasks.length === 0 && (
+                <View style={styles.empty}>
+                  <View style={styles.emptyIcon}>
+                    <Ionicons name="sunny-outline" size={28} color={colors.primary} />
+                  </View>
+                  <Text style={styles.emptyTitle}>这一天没有安排</Text>
+                  <Text style={styles.emptyHint}>点右下角 + 添加任务,左右滑动切换日期</Text>
                 </View>
-                <Text style={styles.emptyTitle}>这一天没有安排</Text>
-                <Text style={styles.emptyHint}>点右下角 + 添加任务,左右滑动切换日期</Text>
-              </View>
-            )}
-          </View>
+              )}
+            </View>
+          )}
         </ScrollView>
       </Animated.View>
 
@@ -444,11 +445,6 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingHorizontal: 2,
   },
-  sectionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
   sectionLabel: {
     fontSize: 15,
     fontWeight: '700',
@@ -458,6 +454,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textMuted,
     fontVariant: ['tabular-nums'],
+  },
+  viewSwitch: {
+    marginBottom: 10,
   },
   list: {
     gap: 10,
