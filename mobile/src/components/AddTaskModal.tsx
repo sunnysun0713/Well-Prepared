@@ -422,6 +422,7 @@ export function AddTaskModal({
           {/* 编辑模式已确定任务类型,不再提供短时/长时切换,只保留当前类型的设置 */}
           {!editTask && !lockKind ? (
             <SegmentedSwitch
+              fill
               value={kind}
               options={KIND_OPTIONS}
               onChange={selectKind}

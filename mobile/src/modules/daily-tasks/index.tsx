@@ -70,10 +70,11 @@ export function DailyTasksScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  /** 切换日期:dir = +1 下一天 / -1 前一天,带轻量滑动动画;切日后退出多选 */
+  /** 切换日期:dir = +1 下一天 / -1 前一天,带轻量滑动动画;切日后退出多选与长时视图 */
   const switchDay = useCallback(
     (dir: number) => {
       setSelectedIds(null);
+      setSpanOpen(false);
       setSelectedDate((prev) => {
         const next = new Date(prev);
         next.setDate(next.getDate() + dir);
@@ -88,6 +89,7 @@ export function DailyTasksScreen() {
   /** 回到今天(浏览其他日期时显示入口) */
   const goToday = useCallback(() => {
     setSelectedIds(null);
+    setSpanOpen(false);
     setSelectedDate(new Date());
   }, []);
 
@@ -95,24 +97,49 @@ export function DailyTasksScreen() {
   const jumpToDate = useCallback(
     (date: Date) => {
       setSelectedIds(null);
+      setSpanOpen(false);
       setSelectedDate(new Date(date));
       slide.setValue(0);
     },
     [slide],
   );
 
-  // 左右滑动切日:仅当手势明显为横向时接管(纵向滚动不受影响)
+  /** 滑动切页:当日任务 → 长时任务 → 下一天当日任务 */
+  const goNextView = useCallback(() => {
+    if (spanOpen) {
+      switchDay(1);
+      return;
+    }
+    setSelectedIds(null);
+    setSpanOpen(true);
+    slide.setValue(48);
+    Animated.timing(slide, { toValue: 0, duration: 180, useNativeDriver: true }).start();
+  }, [slide, spanOpen, switchDay]);
+
+  /** 反向滑动:长时任务回到当日任务;当日任务回到前一天 */
+  const goPrevView = useCallback(() => {
+    if (spanOpen) {
+      setSelectedIds(null);
+      setSpanOpen(false);
+      slide.setValue(-48);
+      Animated.timing(slide, { toValue: 0, duration: 180, useNativeDriver: true }).start();
+      return;
+    }
+    switchDay(-1);
+  }, [slide, spanOpen, switchDay]);
+
+  // 左右滑动切页:仅当手势明显为横向时接管(纵向滚动不受影响)
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_e, g) =>
           Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
         onPanResponderRelease: (_e, g) => {
-          if (g.dx < -60) switchDay(1);
-          else if (g.dx > 60) switchDay(-1);
+          if (g.dx < -60) goNextView();
+          else if (g.dx > 60) goPrevView();
         },
       }),
-    [switchDay],
+    [goNextView, goPrevView],
   );
 
   const { getTasks, getSpanTasks, deleteTasks } = useTasks();
@@ -124,7 +151,10 @@ export function DailyTasksScreen() {
   if (navTarget?.moduleId === 'daily-tasks' && navVersion !== appliedNavVersion) {
     setAppliedNavVersion(navVersion);
     const date = parseDateKey(navTarget.dateKey);
-    if (date) setSelectedDate(date);
+    if (date) {
+      setSelectedDate(date);
+      setSpanOpen(false);
+    }
   }
   useEffect(() => {
     clearNavTarget();
@@ -233,7 +263,14 @@ export function DailyTasksScreen() {
       <Animated.View style={[styles.body, { transform: [{ translateX: slide }] }]}>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
           <View style={styles.sectionRow}>
-            <Text style={styles.sectionLabel}>{spanOpen ? '长时任务' : '当日任务'}</Text>
+            {selectedIds === null ? (
+              <TaskViewSwitch
+                value={spanOpen ? 'span' : 'day'}
+                onChange={(next) => setSpanOpen(next === 'span')}
+              />
+            ) : (
+              <Text style={styles.sectionLabel}>当日任务</Text>
+            )}
             <Text style={styles.sectionCount}>
               {spanOpen
                 ? `共 ${spanTasks.length} 项`
@@ -242,13 +279,6 @@ export function DailyTasksScreen() {
                   : `共 ${tasks.length} 项`}
             </Text>
           </View>
-          {selectedIds === null ? (
-            <TaskViewSwitch
-              value={spanOpen ? 'span' : 'day'}
-              onChange={(next) => setSpanOpen(next === 'span')}
-              style={styles.viewSwitch}
-            />
-          ) : null}
           {spanOpen ? (
             <SpanRemainingPanel tasks={spanTasks} onPressTask={setEditingSpan} />
           ) : (
@@ -454,9 +484,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textMuted,
     fontVariant: ['tabular-nums'],
-  },
-  viewSwitch: {
-    marginBottom: 10,
   },
   list: {
     gap: 10,

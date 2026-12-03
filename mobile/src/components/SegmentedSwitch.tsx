@@ -15,17 +15,20 @@ interface Props<T extends string> {
   value: T;
   options: readonly SegmentedOption<T>[];
   onChange: (value: T) => void;
+  /** 是否撑满可用宽度;默认按内容自适应,放在标题行里不占整行 */
+  fill?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * 左右分段切换按钮:两个等宽选项,选中项实心主色 + 白字,未选中灰字。
+ * 左右分段切换按钮:选中项实心主色 + 白字,未选中灰字。
  * 用于新增任务的短时/长时切换,以及每日任务/日历的当日/长时视图切换。
  */
 export function SegmentedSwitch<T extends string>({
   value,
   options,
   onChange,
+  fill = false,
   style,
 }: Props<T>) {
   return (
@@ -41,6 +44,7 @@ export function SegmentedSwitch<T extends string>({
             accessibilityLabel={item.label}
             style={({ pressed }) => [
               styles.item,
+              fill && styles.itemFill,
               active && styles.itemActive,
               pressed && !active && styles.itemPressed,
             ]}
@@ -52,7 +56,12 @@ export function SegmentedSwitch<T extends string>({
                 color={active ? colors.onPrimary : colors.textSecondary}
               />
             ) : null}
-            <Text style={[styles.text, active && styles.textActive]}>{item.label}</Text>
+            <Text
+              numberOfLines={1}
+              style={[styles.text, active && styles.textActive]}
+            >
+              {item.label}
+            </Text>
           </Pressable>
         );
       })}
@@ -69,13 +78,17 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   item: {
-    flex: 1,
-    height: 34,
-    borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
     gap: 5,
+  },
+  itemFill: {
+    flex: 1,
+    paddingHorizontal: 0,
   },
   itemActive: {
     backgroundColor: colors.primary,

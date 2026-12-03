@@ -170,6 +170,7 @@ const styles = StyleSheet.create({
     color: colors.onPrimary,
   },
   viewSwitch: {
+    alignSelf: 'flex-start',
     marginBottom: 10,
   },
   pressed: {
