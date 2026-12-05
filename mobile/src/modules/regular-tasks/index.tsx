@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { AiSettingsModal } from '@/components/AiSettingsModal';
 import { dateKeyOf } from '@/data/tasks';
 import { colors, radius, shadow } from '@/theme';
-import { CreatePlanModal } from './create-plan-modal';
 import { currentDate } from './demo';
 import { PlanActionsModal } from './plan-actions-modal';
 import { PlanCard } from './plan-card';
@@ -12,30 +12,26 @@ import { RenamePlanModal } from './rename-plan-modal';
 import { isDayCompleted, isStudyDay } from './plan';
 import { StatsModal } from './stats-modal';
 import { useRegularPlans } from './store';
-import type { RegularPlan } from './types';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** 规律任务模块:多计划切换、每日任务组打卡、连续学习与总进度 */
 export function RegularTasksScreen() {
+  const router = useRouter();
   const {
     plans,
     activePlanId,
     setActivePlanId,
-    addPlan,
     deletePlan,
     renamePlan,
     incrementGroup,
     completeDay,
-    updatePlan,
   } = useRegularPlans();
   const [now, setNow] = useState(() => currentDate());
-  const [createOpen, setCreateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
-  const [replanOpen, setReplanOpen] = useState(false);
 
   // 每分钟刷新一次:跨零点后今日任务与打卡状态自动切换
   useEffect(() => {
@@ -48,9 +44,10 @@ export function RegularTasksScreen() {
   const studyToday = plan ? isStudyDay(plan, now) : false;
   const todayDone = plan ? isDayCompleted(plan, todayKey) : false;
 
-  const handleCreate = (created: RegularPlan) => {
-    addPlan(created);
-    setCreateOpen(false);
+  /** 打开新的计划录入页:不传 planId 为新建,传 planId 为修改 */
+  const openPlanConfig = (planId?: string) => {
+    if (planId) router.push({ pathname: '/plan-config', params: { planId } });
+    else router.push('/plan-config');
   };
 
   const handleCheckIn = () => {
@@ -110,7 +107,7 @@ export function RegularTasksScreen() {
               告诉我你要学什么、每天有多少时间{'\n'}AI 会帮你排好每天的要求
             </Text>
             <Pressable
-              onPress={() => setCreateOpen(true)}
+              onPress={() => openPlanConfig()}
               accessibilityRole="button"
               style={({ pressed }) => [styles.createButton, pressed && styles.pressed]}
             >
@@ -157,7 +154,7 @@ export function RegularTasksScreen() {
                 );
               })}
               <Pressable
-                onPress={() => setCreateOpen(true)}
+                onPress={() => openPlanConfig()}
                 accessibilityRole="button"
                 accessibilityLabel="新建规律计划"
                 style={({ pressed }) => [styles.tabAdd, pressed && styles.pressed]}
@@ -181,11 +178,6 @@ export function RegularTasksScreen() {
         )}
       </ScrollView>
 
-      <CreatePlanModal
-        visible={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onCreate={handleCreate}
-      />
       <PlanActionsModal
         visible={actionsOpen}
         plan={plan}
@@ -193,16 +185,7 @@ export function RegularTasksScreen() {
         onDelete={deletePlan}
         onReset={() => {
           setActionsOpen(false);
-          setReplanOpen(true);
-        }}
-      />
-      <CreatePlanModal
-        visible={replanOpen}
-        plan={plan}
-        onClose={() => setReplanOpen(false)}
-        onCreate={(next) => {
-          updatePlan(next);
-          setReplanOpen(false);
+          if (plan) openPlanConfig(plan.id);
         }}
       />
       <RenamePlanModal

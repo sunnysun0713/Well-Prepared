@@ -12,7 +12,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dateKeyOf } from '@/data/tasks';
 import { demoParam, demoToday } from './demo';
 import { groupTargetForDay, MAX_PROTECT_CARDS, normalizeProtection } from './plan';
-import type { MemoryMode, RegularGroup, RegularPlan } from './types';
+import type { MemoryMode, RegularGroup, RegularPlan, ReviewStrategy } from './types';
 
 /** 规律任务存档键:计划列表 + 当前选中的计划 */
 const STORAGE_KEY = 'regular-plans-v1';
@@ -101,10 +101,18 @@ function parsePlan(value: unknown): RegularPlan | null {
       ? [...new Set(raw.weekdays.filter((d): d is number => typeof d === 'number' && d >= 0 && d <= 6))]
       : [],
     unitLabel: asString(raw.unitLabel, '项').slice(0, 6) || '项',
+    totalAmount:
+      typeof raw.totalAmount === 'number' && Number.isInteger(raw.totalAmount) && raw.totalAmount >= 1
+        ? Math.min(1_000_000, raw.totalAmount)
+        : undefined,
     dailyTip: asString(raw.dailyTip).slice(0, 200),
     memoryMode:
       raw.memoryMode === 'ebbinghaus' || raw.memoryMode === 'multi_round'
         ? (raw.memoryMode as MemoryMode)
+        : undefined,
+    reviewStrategy:
+      raw.reviewStrategy === 'dynamic' || raw.reviewStrategy === 'fixed'
+        ? (raw.reviewStrategy as ReviewStrategy)
         : undefined,
     memoryRounds:
       typeof raw.memoryRounds === 'number' && Number.isInteger(raw.memoryRounds)
@@ -237,6 +245,7 @@ type Action =
   | { type: 'DELETE'; id: string }
   | { type: 'ACTIVE'; id: string }
   | { type: 'RENAME'; id: string; title: string }
+  | { type: 'RESET_PROGRESS'; id: string }
   | { type: 'INCREMENT'; planId: string; dateKey: string; groupId: string }
   | { type: 'COMPLETE_DAY'; planId: string; dateKey: string }
   | { type: 'NORMALIZE'; today: number };
@@ -275,6 +284,16 @@ function reducer(state: StoredState, action: Action): StoredState {
         ...state,
         plans: state.plans.map((plan) =>
           plan.id === action.id ? { ...plan, title: action.title } : plan,
+        ),
+      };
+    case 'RESET_PROGRESS':
+      // 清空打卡记录重新开始;保护卡保留,连续天数奖励里程重置
+      return {
+        ...state,
+        plans: state.plans.map((plan) =>
+          plan.id === action.id
+            ? { ...plan, progress: {}, protectedDays: [], protectRewardStreak: 0 }
+            : plan,
         ),
       };
     case 'INCREMENT':
@@ -333,6 +352,8 @@ interface RegularPlansValue {
   deletePlan: (id: string) => void;
   /** 重命名计划 */
   renamePlan: (id: string, title: string) => void;
+  /** 重置计划进度(清空打卡记录,保护卡保留) */
+  resetProgress: (id: string) => void;
   /** 完成某组的一次(组)任务 */
   incrementGroup: (planId: string, dateKey: string, groupId: string) => void;
   /** 一键打卡:完成当天全部要求 */
@@ -408,6 +429,10 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'RENAME', id, title });
   }, []);
 
+  const resetProgress = useCallback((id: string) => {
+    dispatch({ type: 'RESET_PROGRESS', id });
+  }, []);
+
   const incrementGroup = useCallback(
     (planId: string, dateKey: string, groupId: string) => {
       dispatch({ type: 'INCREMENT', planId, dateKey, groupId });
@@ -431,6 +456,7 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
       addPlan,
       deletePlan,
       renamePlan,
+      resetProgress,
       incrementGroup,
       completeDay,
       updatePlan,
@@ -442,6 +468,7 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
       addPlan,
       deletePlan,
       renamePlan,
+      resetProgress,
       incrementGroup,
       completeDay,
       updatePlan,

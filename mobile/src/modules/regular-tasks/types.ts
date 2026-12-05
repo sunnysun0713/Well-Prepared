@@ -1,7 +1,10 @@
 /** 规律任务:长期计划的数据类型。 */
 
-/** 记忆模式:多轮复习 / 艾宾浩斯记忆曲线 */
+/** 记忆模式:多轮复习(定量复习) / 艾宾浩斯记忆曲线(动态复习) */
 export type MemoryMode = 'multi_round' | 'ebbinghaus';
+
+/** 每日复习模式:动态复习(根据艾宾浩斯曲线自动安排) / 定量复习(自主决定每日复习量) */
+export type ReviewStrategy = 'dynamic' | 'fixed';
 
 /** 计划中的一类每日任务组,如「新学」「复习」 */
 export interface RegularGroup {
@@ -10,7 +13,7 @@ export interface RegularGroup {
   label: string;
   /** 每天需要完成的组数 */
   dailyAmount: number;
-  /** 每组对应的进度单位数量(如每组 100 词),用于换算总进度 */
+  /** 每组对应的进度单位数量(如每组 10 词),用于换算总进度 */
   unitsEach: number;
 }
 
@@ -29,10 +32,14 @@ export interface RegularPlan {
   weekdays: number[];
   /** 进度单位,如 词 / 页 / 课 / 组 */
   unitLabel: string;
+  /** 计划设定的总词数/总进度量(如 739 词) */
+  totalAmount?: number;
   /** 每日完成要点(来自 AI 或本地示例) */
   dailyTip: string;
   /** 记忆模式:多轮复习 / 艾宾浩斯记忆曲线 */
   memoryMode?: MemoryMode;
+  /** 每日复习策略:动态复习(艾宾浩斯) / 定量复习 */
+  reviewStrategy?: ReviewStrategy;
   /** 多轮复习的轮数;计划天数 ÷ 轮数 = 每轮天数(仅 multi_round 有效) */
   memoryRounds?: number;
   /** 该记忆模式下的额外规划备注(告诉 AI 怎么规划) */

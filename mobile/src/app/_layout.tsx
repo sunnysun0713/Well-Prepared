@@ -35,6 +35,7 @@ export default function RootLayout() {
                   <Stack>
                     <Stack.Screen name="index" options={{ headerShown: false }} />
                     <Stack.Screen name="module-manager" options={{ title: '管理模块' }} />
+                    <Stack.Screen name="plan-config" options={{ headerShown: false }} />
                   </Stack>
                 </ImportSessionProvider>
               </RegularPlansProvider>
