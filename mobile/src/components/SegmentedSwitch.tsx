@@ -116,11 +116,11 @@ const styles = StyleSheet.create({
   /** 胶囊某一侧右上角的红点提醒 */
   itemDot: {
     position: 'absolute',
-    top: 2,
-    right: 4,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    top: 0,
+    right: 2,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
     backgroundColor: colors.danger,
   },
   text: {
