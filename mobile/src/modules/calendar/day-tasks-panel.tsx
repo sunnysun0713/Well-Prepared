@@ -10,6 +10,7 @@ import {
   dateKeyOf,
   duplicateTimeTaskIds,
   spanBoundariesOn,
+  spanCoversDate,
   spanHalfwayMarkerIdsOn,
   type Task,
 } from '@/data/tasks';
@@ -48,6 +49,8 @@ export function DayTasksPanel({
   const [editingSpan, setEditingSpan] = useState<Task | null>(null);
   const tasks = getTasks(date);
   const spanTasks = getSpanTasks();
+  // 长时任务面板只显示时间范围覆盖当前所选日期的任务
+  const visibleSpanTasks = spanTasks.filter((task) => spanCoversDate(task, date));
   // 时间重复的任务 id:卡片红框提示
   const conflictIds = duplicateTimeTaskIds(tasks);
 
@@ -99,7 +102,7 @@ export function DayTasksPanel({
         )}
       </View>
       {spanOpen ? (
-        <SpanRemainingPanel tasks={spanTasks} onPressTask={setEditingSpan} />
+        <SpanRemainingPanel tasks={visibleSpanTasks} onPressTask={setEditingSpan} />
       ) : tasks.length === 0 ? (
         <View style={styles.empty}>
           <Ionicons name="sunny-outline" size={28} color={colors.textMuted} />

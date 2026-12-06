@@ -17,6 +17,7 @@ import {
   duplicateTimeTaskIds,
   parseDateKey,
   spanBoundariesOn,
+  spanCoversDate,
   spanHalfwayMarkerIdsOn,
   type Task,
 } from '@/data/tasks';
@@ -149,6 +150,11 @@ export function DailyTasksScreen() {
   const dateKey = selectedDate.toDateString();
   const tasks = useMemo(() => getTasks(new Date(dateKey)), [dateKey, getTasks]);
   const spanTasks = useMemo(() => getSpanTasks(), [getSpanTasks]);
+  // 长时任务面板只显示时间范围覆盖当前所选日期的任务
+  const visibleSpanTasks = useMemo(
+    () => spanTasks.filter((task) => spanCoversDate(task, selectedDate)),
+    [spanTasks, selectedDate],
+  );
   // 时间重复的任务 id:卡片红框提示
   const conflictIds = useMemo(() => duplicateTimeTaskIds(tasks), [tasks]);
 
@@ -271,14 +277,14 @@ export function DailyTasksScreen() {
             )}
             <Text style={styles.sectionCount}>
               {spanOpen
-                ? `共 ${spanTasks.length} 项`
+                ? `共 ${visibleSpanTasks.length} 项`
                 : isTodaySelected && tasks.length > 0
                   ? `已过 ${doneCount} / 共 ${tasks.length}`
                   : `共 ${tasks.length} 项`}
             </Text>
           </View>
           {spanOpen ? (
-            <SpanRemainingPanel tasks={spanTasks} onPressTask={setEditingSpan} />
+            <SpanRemainingPanel tasks={visibleSpanTasks} onPressTask={setEditingSpan} />
           ) : (
             <View style={styles.list}>
               {tasks.map((t) => (
