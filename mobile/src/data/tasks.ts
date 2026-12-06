@@ -230,11 +230,8 @@ export function spanDateRangeLabel(task: Task): string {
   const start = task.startDateKey ? parseDateKey(task.startDateKey) : null;
   const end = task.endDateKey ? parseDateKey(task.endDateKey) : null;
   if (!start || !end) return '';
-  const currentYear = new Date().getFullYear();
   const format = (date: Date) =>
-    date.getFullYear() === currentYear
-      ? `${date.getMonth() + 1}月${date.getDate()}日`
-      : `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+    `${date.getFullYear()}.${date.getMonth() + 1}.${date.getDate()}`;
   return `${format(start)} → ${format(end)}`;
 }
 
