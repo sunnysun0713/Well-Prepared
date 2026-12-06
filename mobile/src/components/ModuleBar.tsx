@@ -9,6 +9,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import type { AppModule } from '@/modules/types';
 import { colors, radius } from '@/theme';
 
@@ -66,43 +67,52 @@ export function ModuleBar({ modules, activeId, onSelect, onManage }: Props) {
 
   return (
     <View style={styles.container}>
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        snapToOffsets={snapOffsets.length > 1 ? snapOffsets : undefined}
-        decelerationRate="fast"
-        disableIntervalMomentum
-        scrollEventThrottle={16}
-        onScroll={(e) => handleScroll(e.nativeEvent.contentOffset.x)}
-      >
-        {modules.map((m, index) => {
-          const active = m.id === activeId;
-          return (
-            <Pressable
-              key={m.id}
-              onPress={() => onSelect(m.id)}
-              onLayout={(e) => recordOffset(index, e.nativeEvent.layout.x)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              style={({ pressed }) => [
-                styles.chip,
-                active && styles.chipActive,
-                pressed && !active && styles.pressed,
-              ]}
-            >
-              <Ionicons
-                name={m.icon}
-                size={16}
-                color={active ? colors.onPrimary : colors.textSecondary}
-              />
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>{m.title}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      <View style={styles.scrollWrap}>
+        <ScrollView
+          ref={scrollRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.scroll}
+          contentContainerStyle={styles.content}
+          snapToOffsets={snapOffsets.length > 1 ? snapOffsets : undefined}
+          decelerationRate="fast"
+          disableIntervalMomentum
+          scrollEventThrottle={16}
+          onScroll={(e) => handleScroll(e.nativeEvent.contentOffset.x)}
+        >
+          {modules.map((m, index) => {
+            const active = m.id === activeId;
+            return (
+              <Pressable
+                key={m.id}
+                onPress={() => onSelect(m.id)}
+                onLayout={(e) => recordOffset(index, e.nativeEvent.layout.x)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                style={({ pressed }) => [
+                  styles.chip,
+                  active && styles.chipActive,
+                  pressed && !active && styles.pressed,
+                ]}
+              >
+                <Ionicons
+                  name={m.icon}
+                  size={16}
+                  color={active ? colors.onPrimary : colors.textSecondary}
+                />
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{m.title}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+        <LinearGradient
+          pointerEvents="none"
+          colors={['rgba(255, 255, 255, 0)', colors.surface]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={styles.rightFade}
+        />
+      </View>
       <Pressable
         onPress={onManage}
         accessibilityRole="button"
@@ -125,14 +135,29 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     paddingRight: 12,
   },
+  scrollWrap: {
+    flex: 1,
+    position: 'relative',
+  },
   scroll: {
     flex: 1,
+  },
+  /** 右缘渐隐:让滑到一半的模块胶囊自然淡出,而不是被生硬截断 */
+  rightFade: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: 28,
+    zIndex: 1,
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
+    // 右侧多留出与渐隐同宽的空间:滚到最右时最后一颗胶囊完整落在渐隐左侧
+    paddingLeft: 12,
+    paddingRight: 28,
     paddingVertical: 10,
   },
   chip: {
