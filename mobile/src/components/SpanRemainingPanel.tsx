@@ -1,23 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { spanProgress, type Task } from '@/data/tasks';
+import { spanDateRangeLabel, spanProgress, type Task } from '@/data/tasks';
 import { colors, radius } from '@/theme';
 
-/** 倒计时文案:天/时/分/秒,每秒刷新一次 */
+/** 倒计时文案:只显示天与小时 */
 function formatCountdown(ms: number): string {
-  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const mins = Math.floor((totalSeconds % 3600) / 60);
-  const secs = totalSeconds % 60;
-  if (days > 0) {
-    return hours > 0
-      ? `${days} 天 ${hours} 小时 ${mins} 分 ${secs} 秒`
-      : `${days} 天 ${mins} 分 ${secs} 秒`;
-  }
-  return hours > 0
-    ? `${hours} 小时 ${mins} 分 ${secs} 秒`
-    : `${mins} 分 ${secs} 秒`;
+  const totalMinutes = Math.max(0, Math.ceil(ms / 60000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  if (days > 0) return hours > 0 ? `${days} 天 ${hours} 小时` : `${days} 天`;
+  return `${hours} 小时`;
 }
 
 interface Props {
@@ -29,10 +21,10 @@ interface Props {
 
 /** 「长时任务」面板:剩余时长与进度条 */
 export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
-  // 每秒刷新一次,让剩余时间以倒计时形式跳动
+  // 每 30 秒刷新一次,倒计时按小时推进
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
+    const timer = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(timer);
   }, []);
 
@@ -64,13 +56,11 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
           Math.min(1, progress.elapsedMs / progress.totalMs) * 100,
         );
         const width = `${Math.max(2, percent)}%` as const;
-        // 备注行右侧:剩余时间倒计时(未开始/已结束按状态显示)
+        // 进度条右侧的倒计时:已结束显示状态文字,其余显示天/小时
         const remainText =
           progress.status === 'overdue'
             ? '已结束'
-            : progress.status === 'pending'
-              ? `未开始 · ${formatCountdown(progress.remainingMs)}`
-              : `剩余 ${formatCountdown(progress.remainingMs)}`;
+            : formatCountdown(progress.remainingMs);
 
         return (
           <Pressable
@@ -88,7 +78,9 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
                 <View style={styles.track}>
                   <View style={[styles.fill, { width, backgroundColor: color }]} />
                 </View>
-                <Text style={[styles.percent, { color }]}>{percent}%</Text>
+                <Text style={[styles.countdown, { color }]} numberOfLines={1}>
+                  {remainText}
+                </Text>
               </View>
             </View>
             <View style={styles.metaRow}>
@@ -99,14 +91,8 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
               ) : (
                 <View style={styles.metaSpacer} />
               )}
-              <Text
-                style={[
-                  styles.remainText,
-                  progress.status === 'overdue' && styles.remainOverdue,
-                ]}
-                numberOfLines={1}
-              >
-                {remainText}
+              <Text style={styles.dateRange} numberOfLines={1}>
+                ({spanDateRangeLabel(task)})
               </Text>
             </View>
           </Pressable>
@@ -138,7 +124,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  /** 备注与剩余时间同一行:备注在左,剩余时间右对齐并主色加粗 */
+  /** 备注与起止日期同一行:备注在左,日期右对齐并主色加粗 */
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -147,16 +133,12 @@ const styles = StyleSheet.create({
   metaSpacer: {
     flex: 1,
   },
-  remainText: {
+  dateRange: {
     flexShrink: 0,
     fontSize: 11,
     fontWeight: '700',
     color: colors.primary,
     fontVariant: ['tabular-nums'],
-  },
-  /** 已结束:剩余时间文案改为红色 */
-  remainOverdue: {
-    color: colors.danger,
   },
   title: {
     flex: 1,
@@ -171,11 +153,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  percent: {
-    minWidth: 34,
-    fontSize: 12,
+  /** 进度条右侧:倒计时(替换原百分比) */
+  countdown: {
+    fontSize: 11,
     fontWeight: '700',
-    textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
   note: {
