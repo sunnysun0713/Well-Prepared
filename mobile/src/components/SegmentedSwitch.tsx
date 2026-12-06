@@ -17,6 +17,8 @@ interface Props<T extends string> {
   onChange: (value: T) => void;
   /** 是否撑满可用宽度;默认按内容自适应,放在标题行里不占整行 */
   fill?: boolean;
+  /** 更紧凑的尺寸:用于每日任务 / 日历标题行,比「新增」按钮略大 */
+  compact?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -29,10 +31,11 @@ export function SegmentedSwitch<T extends string>({
   options,
   onChange,
   fill = false,
+  compact = false,
   style,
 }: Props<T>) {
   return (
-    <View style={[styles.track, style]}>
+    <View style={[styles.track, compact && styles.trackCompact, style]}>
       {options.map((item) => {
         const active = item.value === value;
         return (
@@ -44,6 +47,7 @@ export function SegmentedSwitch<T extends string>({
             accessibilityLabel={item.label}
             style={({ pressed }) => [
               styles.item,
+              compact && styles.itemCompact,
               fill && styles.itemFill,
               active && styles.itemActive,
               pressed && !active && styles.itemPressed,
@@ -52,7 +56,7 @@ export function SegmentedSwitch<T extends string>({
             {item.icon ? (
               <Ionicons
                 name={item.icon}
-                size={14}
+                size={compact ? 13 : 14}
                 color={active ? colors.onPrimary : colors.textSecondary}
               />
             ) : null}
@@ -77,6 +81,10 @@ const styles = StyleSheet.create({
     padding: 3,
     gap: 3,
   },
+  /** 紧凑尺寸整体高 36,比日历「新增」(30) 大一档 */
+  trackCompact: {
+    gap: 2,
+  },
   item: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -85,6 +93,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: radius.pill,
     gap: 5,
+  },
+  itemCompact: {
+    height: 30,
+    paddingHorizontal: 10,
+    gap: 4,
   },
   itemFill: {
     flex: 1,

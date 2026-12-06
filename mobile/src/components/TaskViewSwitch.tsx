@@ -16,5 +16,13 @@ interface Props {
 
 /** 每日任务 / 日历当日面板的「当日任务 / 长时任务」左右切换 */
 export function TaskViewSwitch({ value, onChange, style }: Props) {
-  return <SegmentedSwitch value={value} options={OPTIONS} onChange={onChange} style={style} />;
+  return (
+    <SegmentedSwitch
+      compact
+      value={value}
+      options={OPTIONS}
+      onChange={onChange}
+      style={style}
+    />
+  );
 }
