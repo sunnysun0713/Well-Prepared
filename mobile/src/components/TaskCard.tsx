@@ -114,7 +114,9 @@ export function TaskCard({
             <Text style={styles.timeEnd}>{task.endTime || '—'}</Text>
           </>
         ) : (
-          <Text style={styles.timeAllDay}>全天</Text>
+          <View style={styles.timeAllDayBox}>
+            <Text style={styles.timeAllDay}>全天</Text>
+          </View>
         )}
       </Pressable>
 
@@ -334,9 +336,13 @@ const styles = StyleSheet.create({
   timeConflict: {
     color: colors.danger,
   },
-  /** 无具体时间任务的日期列占位:点按可进入设置补时间 */
+  /** 无具体时间任务的日期列占位:与两行起止时间同高,文字左侧与时间对齐 */
+  timeAllDayBox: {
+    height: 38,
+    justifyContent: 'center',
+  },
   timeAllDay: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
     color: colors.textMuted,
   },
