@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
     padding: 3,
     gap: 3,
   },
-  /** 紧凑尺寸整体高 36,比日历「新增」(30) 大一档 */
+  /** 紧凑尺寸整体高 38,比日历「新增」(30) 大一档 */
   trackCompact: {
     gap: 2,
   },
@@ -95,7 +95,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   itemCompact: {
-    height: 30,
+    height: 32,
     paddingHorizontal: 10,
     gap: 4,
   },
