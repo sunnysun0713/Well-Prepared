@@ -22,7 +22,7 @@ const ACCENT = colors.primary;
 /** 备注最大长度,与卡片上的备注限制保持一致 */
 export const NOTE_MAX_LENGTH = 100;
 /** 文字页与来源页统一的内容高度,切换时弹窗不会一大一小 */
-const PANEL_HEIGHT = 200;
+const PANEL_HEIGHT = 280;
 
 type EditorTab = 'note' | 'source';
 
@@ -51,8 +51,8 @@ export function NoteEditorModal({
   onSave,
 }: Props) {
   const { width: windowWidth } = useWindowDimensions();
-  // 字体与字号保持原样,只把弹窗排版适度加宽;小屏时留出左右边距
-  const cardWidth = Math.min(350, Math.max(280, windowWidth - 48));
+  // 字体与字号保持原样,只把弹窗排版加宽;小屏时留出左右边距
+  const cardWidth = Math.min(400, Math.max(280, windowWidth - 48));
   const contentWidth = Math.max(220, cardWidth - 40);
   const [prevVisible, setPrevVisible] = useState(visible);
   const [draft, setDraft] = useState(value);
@@ -65,7 +65,7 @@ export function NoteEditorModal({
   // 来源分页的实际尺寸:宽度用于分页对齐,高度用于每页图片铺满
   const [pagerSize, setPagerSize] = useState(() => ({
     width: contentWidth,
-    height: 112,
+    height: 180,
   }));
   const pagerRef = useRef<ScrollViewInstance | null>(null);
 
@@ -223,55 +223,59 @@ export function NoteEditorModal({
                   </View>
 
                   {draftImages.length > 0 ? (
-                    <ScrollView
-                      ref={pagerRef}
-                      horizontal
-                      pagingEnabled
-                      snapToInterval={pagerSize.width}
-                      decelerationRate="fast"
-                      disableIntervalMomentum
-                      showsHorizontalScrollIndicator={false}
-                      scrollEventThrottle={16}
-                      accessibilityLabel="来源图片"
-                      onLayout={(event) => {
-                        const { width, height } = event.nativeEvent.layout;
-                        if (
-                          width > 0 &&
-                          height > 0 &&
-                          (Math.abs(width - pagerSize.width) > 0.5 ||
-                            Math.abs(height - pagerSize.height) > 0.5)
-                        ) {
-                          setPagerSize({ width, height });
-                        }
-                      }}
-                      onScroll={(event) => {
-                        if (pagerSize.width <= 0) return;
-                        const nextIndex = Math.round(
-                          event.nativeEvent.contentOffset.x / pagerSize.width,
-                        );
-                        setImageIndex((current) => {
-                          const clamped = Math.min(
-                            Math.max(nextIndex, 0),
-                            Math.max(draftImages.length - 1, 0),
+                    <View style={styles.sourcePagerFrame}>
+                      <ScrollView
+                        ref={pagerRef}
+                        horizontal
+                        pagingEnabled
+                        snapToInterval={pagerSize.width}
+                        decelerationRate="fast"
+                        disableIntervalMomentum
+                        showsHorizontalScrollIndicator={false}
+                        showsVerticalScrollIndicator={false}
+                        persistentScrollbar={false}
+                        scrollEventThrottle={16}
+                        accessibilityLabel="来源图片"
+                        onLayout={(event) => {
+                          const { width, height } = event.nativeEvent.layout;
+                          if (
+                            width > 0 &&
+                            height > 0 &&
+                            (Math.abs(width - pagerSize.width) > 0.5 ||
+                              Math.abs(height - pagerSize.height) > 0.5)
+                          ) {
+                            setPagerSize({ width, height });
+                          }
+                        }}
+                        onScroll={(event) => {
+                          if (pagerSize.width <= 0) return;
+                          const nextIndex = Math.round(
+                            event.nativeEvent.contentOffset.x / pagerSize.width,
                           );
-                          return clamped === current ? current : clamped;
-                        });
-                      }}
-                      style={styles.sourcePager}
-                    >
-                      {draftImages.map((uri, index) => (
-                        <View
-                          key={`${index}-${uri.slice(0, 32)}`}
-                          style={{ width: pagerSize.width, height: pagerSize.height }}
-                        >
-                          <Image
-                            source={{ uri }}
-                            style={styles.sourceImage}
-                            resizeMode="contain"
-                          />
-                        </View>
-                      ))}
-                    </ScrollView>
+                          setImageIndex((current) => {
+                            const clamped = Math.min(
+                              Math.max(nextIndex, 0),
+                              Math.max(draftImages.length - 1, 0),
+                            );
+                            return clamped === current ? current : clamped;
+                          });
+                        }}
+                        style={styles.sourcePager}
+                      >
+                        {draftImages.map((uri, index) => (
+                          <View
+                            key={`${index}-${uri.slice(0, 32)}`}
+                            style={{ width: pagerSize.width, height: pagerSize.height }}
+                          >
+                            <Image
+                              source={{ uri }}
+                              style={styles.sourceImage}
+                              resizeMode="contain"
+                            />
+                          </View>
+                        ))}
+                      </ScrollView>
+                    </View>
                   ) : (
                     <View style={styles.sourceEmptyWrap}>
                       <Ionicons name="images-outline" size={26} color={colors.textMuted} />
@@ -452,11 +456,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.textMuted,
   },
-  sourcePager: {
+  /** 圆角裁切放在外层 View,避免 ScrollView 自己裁剪时在右下角留下黑线 */
+  sourcePagerFrame: {
     flex: 1,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
     overflow: 'hidden',
+  },
+  sourcePager: {
+    flex: 1,
   },
   sourceImage: {
     width: '100%',
