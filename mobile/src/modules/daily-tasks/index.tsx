@@ -104,42 +104,18 @@ export function DailyTasksScreen() {
     [slide],
   );
 
-  /** 滑动切页:当日任务 → 长时任务 → 下一天当日任务 */
-  const goNextView = useCallback(() => {
-    if (spanOpen) {
-      switchDay(1);
-      return;
-    }
-    setSelectedIds(null);
-    setSpanOpen(true);
-    slide.setValue(48);
-    Animated.timing(slide, { toValue: 0, duration: 180, useNativeDriver: true }).start();
-  }, [slide, spanOpen, switchDay]);
-
-  /** 反向滑动:长时任务回到当日任务;当日任务回到前一天 */
-  const goPrevView = useCallback(() => {
-    if (spanOpen) {
-      setSelectedIds(null);
-      setSpanOpen(false);
-      slide.setValue(-48);
-      Animated.timing(slide, { toValue: 0, duration: 180, useNativeDriver: true }).start();
-      return;
-    }
-    switchDay(-1);
-  }, [slide, spanOpen, switchDay]);
-
-  // 左右滑动切页:仅当手势明显为横向时接管(纵向滚动不受影响)
+  // 左右滑动只切换日期,不再进入长时任务视图;长时任务由顶部胶囊切换
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_e, g) =>
           Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
         onPanResponderRelease: (_e, g) => {
-          if (g.dx < -60) goNextView();
-          else if (g.dx > 60) goPrevView();
+          if (g.dx < -60) switchDay(1);
+          else if (g.dx > 60) switchDay(-1);
         },
       }),
-    [goNextView, goPrevView],
+    [switchDay],
   );
 
   const { getTasks, getSpanTasks, deleteTasks } = useTasks();
