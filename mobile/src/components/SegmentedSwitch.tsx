@@ -9,6 +9,8 @@ export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
   icon?: IoniconName;
+  /** 右上角红点提醒(如当日有未看过的长时任务起止) */
+  dot?: boolean;
 }
 
 interface Props<T extends string> {
@@ -44,7 +46,7 @@ export function SegmentedSwitch<T extends string>({
             onPress={() => onChange(item.value)}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
-            accessibilityLabel={item.label}
+            accessibilityLabel={`${item.label}${item.dot ? ',有新提醒' : ''}`}
             style={({ pressed }) => [
               styles.item,
               compact && styles.itemCompact,
@@ -66,6 +68,7 @@ export function SegmentedSwitch<T extends string>({
             >
               {item.label}
             </Text>
+            {item.dot ? <View style={styles.itemDot} /> : null}
           </Pressable>
         );
       })}
@@ -109,6 +112,16 @@ const styles = StyleSheet.create({
   },
   itemPressed: {
     opacity: 0.75,
+  },
+  /** 胶囊某一侧右上角的红点提醒 */
+  itemDot: {
+    position: 'absolute',
+    top: 2,
+    right: 4,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.danger,
   },
   text: {
     fontSize: 13,

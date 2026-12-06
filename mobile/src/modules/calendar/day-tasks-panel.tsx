@@ -5,7 +5,13 @@ import { AddTaskModal } from '@/components/AddTaskModal';
 import { SpanRemainingPanel } from '@/components/SpanRemainingPanel';
 import { TaskCard } from '@/components/TaskCard';
 import { TaskViewSwitch } from '@/components/TaskViewSwitch';
-import { duplicateTimeTaskIds, type Task } from '@/data/tasks';
+import { useSpanNotice } from '@/data/span-notice';
+import {
+  dateKeyOf,
+  duplicateTimeTaskIds,
+  spanBoundariesOn,
+  type Task,
+} from '@/data/tasks';
 import { useTasks } from '@/data/tasks-context';
 import { colors, radius } from '@/theme';
 
@@ -35,6 +41,7 @@ export function DayTasksPanel({
   onToggleSelectTask,
 }: Props) {
   const { getTasks, getSpanTasks } = useTasks();
+  const { unseenMarkers, markSeen } = useSpanNotice();
   const [addOpen, setAddOpen] = useState(false);
   const [spanOpen, setSpanOpen] = useState(false);
   const [editingSpan, setEditingSpan] = useState<Task | null>(null);
@@ -42,6 +49,13 @@ export function DayTasksPanel({
   const spanTasks = getSpanTasks();
   // 时间重复的任务 id:卡片红框提示
   const conflictIds = duplicateTimeTaskIds(tasks);
+
+  // 当日长时任务起止:未看过时在「长时任务」一侧显示红点,点进去后记为已读
+  const dateKey = dateKeyOf(date);
+  const spanMarkerIds = spanBoundariesOn(dateKey, spanTasks).map(
+    (boundary) => boundary.markerId,
+  );
+  const spanNotice = !spanOpen && unseenMarkers(dateKey, spanMarkerIds).length > 0;
 
   const now = new Date();
   const isToday =
@@ -59,8 +73,13 @@ export function DayTasksPanel({
           </Text>
           {selectionMode ? null : (
             <TaskViewSwitch
+              notice={spanNotice}
               value={spanOpen ? 'span' : 'day'}
-              onChange={(next) => setSpanOpen(next === 'span')}
+              onChange={(next) => {
+                const toSpan = next === 'span';
+                setSpanOpen(toSpan);
+                if (toSpan) markSeen(dateKey, spanMarkerIds);
+              }}
             />
           )}
         </View>

@@ -179,7 +179,7 @@ function reducer(state: TasksState, action: Action): TasksState {
 }
 
 interface TasksContextValue {
-  /** 某天的短时任务(长时任务只在「长时任务」面板展示),按起始时间升序 */
+  /** 某天的短时任务(长时任务及派生的开始/结束标记不在当日列表展示),按起始时间升序 */
   getTasks: (date: Date) => Task[];
   /** 全部跨多天任务(无论是否覆盖某天,始终在长时任务面板展示) */
   getSpanTasks: () => Task[];
@@ -331,11 +331,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   const getTasks = useCallback(
     (date: Date) => {
-      // 长时任务只出现在「长时任务」面板,当日列表只展示短时任务
+      // 长时任务及其派生的开始/结束标记只在「长时任务」面板/日历圆点中体现
       const direct = state[dateKeyOf(date)] ?? [];
       // 按起始时间升序;时间重复时按录入先后(数组顺序)稳定排列
       return direct
-        .filter((task) => !isSpanTask(task))
+        .filter((task) => !isSpanTask(task) && !task.parentId)
         .map((task, index) => ({ task, index }))
         .sort(
           (a, b) =>

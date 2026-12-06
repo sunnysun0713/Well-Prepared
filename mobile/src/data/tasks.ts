@@ -321,6 +321,32 @@ export function buildSpanMarkers(span: Task): { dateKey: string; task: Task }[] 
 /** 旧存档中长时任务派生任务的备注格式:「长时任务开始(范围)」 */
 const LEGACY_MARKER_NOTE = /^长时任务(?:开始|结束)\((.+)\)$/;
 
+/** 某天长时任务的开始 / 结束边界(对应派生标记 id) */
+export interface SpanBoundary {
+  spanId: string;
+  role: 'start' | 'end';
+  /** 与 buildSpanMarkers 生成的派生任务 id 一致 */
+  markerId: string;
+}
+
+/**
+ * 某天有哪些长时任务的开始 / 结束边界:
+ * 用于日历蓝点(当天只有长时任务起止、没有当日任务时也显示)与长时任务一侧的红点提醒。
+ */
+export function spanBoundariesOn(dateKey: string, spans: Task[]): SpanBoundary[] {
+  const result: SpanBoundary[] = [];
+  for (const span of spans) {
+    if (!isSpanTask(span)) continue;
+    if (span.startDateKey === dateKey) {
+      result.push({ spanId: span.id, role: 'start', markerId: `${span.id}-start` });
+    }
+    if (span.endDateKey === dateKey) {
+      result.push({ spanId: span.id, role: 'end', markerId: `${span.id}-end` });
+    }
+  }
+  return result;
+}
+
 /**
  * 把旧存档里写在备注中的长时任务范围迁移到 spanRange 字段。
  * 新版本卡片将它显示在任务名后,备注位置留给用户自己填写的内容。

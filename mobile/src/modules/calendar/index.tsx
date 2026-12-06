@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BatchSelectionBar } from '@/components/BatchSelectionBar';
 import { useTasks } from '@/data/tasks-context';
-import { parseDateKey } from '@/data/tasks';
+import { dateKeyOf, parseDateKey, spanBoundariesOn } from '@/data/tasks';
 import { useModuleNav } from '@/modules/navigation';
 import { colors, radius } from '@/theme';
 import { DayTasksPanel } from './day-tasks-panel';
@@ -25,8 +25,9 @@ export function CalendarScreen() {
   const [pickerOpen, setPickerOpen] = useState(false);
   // 多选模式:null 表示未进入,Set 表示已选任务 id
   const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
-  const { getTasks, deleteTasks } = useTasks();
+  const { getTasks, getSpanTasks, deleteTasks } = useTasks();
   const { navVersion, peekNavTarget, clearNavTarget } = useModuleNav();
+  const spanTasks = getSpanTasks();
 
   // 跨模块跳转:渲染期切换月份视图并选中目标日期,提交后清除目标
   const [appliedNavVersion, setAppliedNavVersion] = useState(-1);
@@ -51,17 +52,20 @@ export function CalendarScreen() {
     [firstYear],
   );
 
-  // 当前视图月份中有任务的日号,用于网格圆点标记
+  // 当前视图月份中有任务(或有长时任务起止)的日号,用于网格圆点标记
   const taskDays = useMemo(() => {
     const set = new Set<number>();
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
     for (let day = 1; day <= daysInMonth; day += 1) {
-      if (getTasks(new Date(viewYear, viewMonth, day)).length > 0) {
+      const date = new Date(viewYear, viewMonth, day);
+      const hasDaily = getTasks(date).length > 0;
+      const key = dateKeyOf(date);
+      if (hasDaily || spanBoundariesOn(key, spanTasks).length > 0) {
         set.add(day);
       }
     }
     return set;
-  }, [getTasks, viewYear, viewMonth]);
+  }, [getTasks, spanTasks, viewYear, viewMonth]);
 
   const goPrevMonth = () => {
     if (viewMonth === 0) {

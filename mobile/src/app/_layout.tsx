@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { AiSettingsProvider } from '@/ai/settings';
 import { ReminderOptionsProvider } from '@/data/reminder-options';
 import { loadSyncUrlOverride } from '@/data/sync';
+import { SpanNoticeProvider } from '@/data/span-notice';
 import { TasksProvider } from '@/data/tasks-context';
 import { ModuleNavProvider } from '@/modules/navigation';
 import { ModuleOrderProvider } from '@/modules/order';
@@ -28,18 +29,20 @@ export default function RootLayout() {
       <ModuleOrderProvider>
         <ModuleNavProvider>
           <TasksProvider>
-            <AiSettingsProvider>
-              <RegularPlansProvider>
-                <ImportSessionProvider>
-                  <StatusBar style="dark" />
-                  <Stack>
-                    <Stack.Screen name="index" options={{ headerShown: false }} />
-                    <Stack.Screen name="module-manager" options={{ title: '管理模块' }} />
-                    <Stack.Screen name="plan-config" options={{ headerShown: false }} />
-                  </Stack>
-                </ImportSessionProvider>
-              </RegularPlansProvider>
-            </AiSettingsProvider>
+            <SpanNoticeProvider>
+              <AiSettingsProvider>
+                <RegularPlansProvider>
+                  <ImportSessionProvider>
+                    <StatusBar style="dark" />
+                    <Stack>
+                      <Stack.Screen name="index" options={{ headerShown: false }} />
+                      <Stack.Screen name="module-manager" options={{ title: '管理模块' }} />
+                      <Stack.Screen name="plan-config" options={{ headerShown: false }} />
+                    </Stack>
+                  </ImportSessionProvider>
+                </RegularPlansProvider>
+              </AiSettingsProvider>
+            </SpanNoticeProvider>
           </TasksProvider>
         </ModuleNavProvider>
       </ModuleOrderProvider>

@@ -11,7 +11,14 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTasks } from '@/data/tasks-context';
-import { duplicateTimeTaskIds, parseDateKey, type Task } from '@/data/tasks';
+import { useSpanNotice } from '@/data/span-notice';
+import {
+  dateKeyOf,
+  duplicateTimeTaskIds,
+  parseDateKey,
+  spanBoundariesOn,
+  type Task,
+} from '@/data/tasks';
 import { useModuleNav } from '@/modules/navigation';
 import { AddTaskModal } from '@/components/AddTaskModal';
 import { BatchSelectionBar } from '@/components/BatchSelectionBar';
@@ -119,6 +126,7 @@ export function DailyTasksScreen() {
   );
 
   const { getTasks, getSpanTasks, deleteTasks } = useTasks();
+  const { unseenMarkers, markSeen } = useSpanNotice();
   const { navVersion, peekNavTarget, clearNavTarget } = useModuleNav();
 
   // 跨模块跳转(如导入成功提示点击):渲染期定位到目标日期,提交后清除目标
@@ -142,6 +150,13 @@ export function DailyTasksScreen() {
   const spanTasks = useMemo(() => getSpanTasks(), [getSpanTasks]);
   // 时间重复的任务 id:卡片红框提示
   const conflictIds = useMemo(() => duplicateTimeTaskIds(tasks), [tasks]);
+
+  // 当日长时任务起止:未看过时在「长时任务」一侧显示红点,点进去后记为已读
+  const selectedKey = dateKeyOf(selectedDate);
+  const spanMarkerIds = spanBoundariesOn(selectedKey, spanTasks).map(
+    (boundary) => boundary.markerId,
+  );
+  const spanNotice = !spanOpen && unseenMarkers(selectedKey, spanMarkerIds).length > 0;
 
   /** 长按任务:进入多选并选中当前任务 */
   const enterSelection = useCallback((id: string) => {
@@ -241,8 +256,13 @@ export function DailyTasksScreen() {
           <View style={styles.sectionRow}>
             {selectedIds === null ? (
               <TaskViewSwitch
+                notice={spanNotice}
                 value={spanOpen ? 'span' : 'day'}
-                onChange={(next) => setSpanOpen(next === 'span')}
+                onChange={(next) => {
+                  const toSpan = next === 'span';
+                  setSpanOpen(toSpan);
+                  if (toSpan) markSeen(selectedKey, spanMarkerIds);
+                }}
               />
             ) : (
               <Text style={styles.sectionLabel}>当日任务</Text>
