@@ -61,14 +61,18 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
                 <Text style={[styles.percent, { color }]}>{percent}%</Text>
               </View>
             </View>
-            <Text style={styles.dateRange} numberOfLines={1}>
-              ({spanDateRangeLabel(task)})
-            </Text>
-            {task.note ? (
-              <Text style={styles.note} numberOfLines={1}>
-                {task.note}
+            <View style={styles.metaRow}>
+              {task.note ? (
+                <Text style={styles.note} numberOfLines={1}>
+                  {task.note}
+                </Text>
+              ) : (
+                <View style={styles.metaSpacer} />
+              )}
+              <Text style={styles.dateRange} numberOfLines={1}>
+                ({spanDateRangeLabel(task)})
               </Text>
-            ) : null}
+            </View>
           </Pressable>
         );
       })}
@@ -98,9 +102,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  /** 起止日期:右对齐放在进度条下方,主色加粗 */
+  /** 备注与起止日期同一行:备注在左,日期右对齐并主色加粗 */
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  metaSpacer: {
+    flex: 1,
+  },
   dateRange: {
-    alignSelf: 'flex-end',
+    flexShrink: 0,
     fontSize: 11,
     fontWeight: '600',
     color: colors.primary,
@@ -127,6 +139,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   note: {
+    flex: 1,
     fontSize: 11,
     color: colors.textSecondary,
   },
