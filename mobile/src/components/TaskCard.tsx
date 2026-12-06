@@ -339,6 +339,7 @@ const styles = StyleSheet.create({
   /** 无具体时间任务的日期列占位:与两行起止时间同高,文字左侧与时间对齐 */
   timeAllDayBox: {
     height: 38,
+    paddingLeft: 2,
     justifyContent: 'center',
   },
   timeAllDay: {
