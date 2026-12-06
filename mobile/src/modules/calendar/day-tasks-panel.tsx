@@ -8,6 +8,7 @@ import { TaskViewSwitch } from '@/components/TaskViewSwitch';
 import { useSpanNotice } from '@/data/span-notice';
 import {
   dateKeyOf,
+  dayIndex,
   duplicateTimeTaskIds,
   spanBoundariesOn,
   spanCoversDate,
@@ -54,13 +55,19 @@ export function DayTasksPanel({
   // 时间重复的任务 id:卡片红框提示
   const conflictIds = duplicateTimeTaskIds(tasks);
 
-  // 当日长时任务起止或进度过半:未看过时在「长时任务」一侧显示红点,点进去后记为已读
+  // 当日长时任务起止或进度过半:未看过时在「长时任务」一侧显示红点,点进去后记为已读。
+  // 只有现实中已经到达所选日期,才显示该日期的红点;提前翻到未来的里程碑日不提醒。
   const dateKey = dateKeyOf(date);
   const spanMarkerIds = [
     ...spanBoundariesOn(dateKey, spanTasks).map((boundary) => boundary.markerId),
     ...spanHalfwayMarkerIdsOn(dateKey, spanTasks),
   ];
-  const spanNotice = !spanOpen && unseenMarkers(dateKey, spanMarkerIds).length > 0;
+  const selectedDay = dayIndex(dateKey);
+  const todayDay = dayIndex(dateKeyOf(new Date()));
+  const dayReached =
+    selectedDay != null && todayDay != null && selectedDay <= todayDay;
+  const spanNotice =
+    !spanOpen && dayReached && unseenMarkers(dateKey, spanMarkerIds).length > 0;
 
   const now = new Date();
   const isToday =

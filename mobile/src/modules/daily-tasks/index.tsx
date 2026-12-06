@@ -14,6 +14,7 @@ import { useTasks } from '@/data/tasks-context';
 import { useSpanNotice } from '@/data/span-notice';
 import {
   dateKeyOf,
+  dayIndex,
   duplicateTimeTaskIds,
   parseDateKey,
   spanBoundariesOn,
@@ -158,13 +159,19 @@ export function DailyTasksScreen() {
   // 时间重复的任务 id:卡片红框提示
   const conflictIds = useMemo(() => duplicateTimeTaskIds(tasks), [tasks]);
 
-  // 当日长时任务起止或进度过半:未看过时在「长时任务」一侧显示红点,点进去后记为已读
+  // 当日长时任务起止或进度过半:未看过时在「长时任务」一侧显示红点,点进去后记为已读。
+  // 只有现实中已经到达所选日期,才显示该日期的红点;提前翻到未来的里程碑日不提醒。
   const selectedKey = dateKeyOf(selectedDate);
   const spanMarkerIds = [
     ...spanBoundariesOn(selectedKey, spanTasks).map((boundary) => boundary.markerId),
     ...spanHalfwayMarkerIdsOn(selectedKey, spanTasks),
   ];
-  const spanNotice = !spanOpen && unseenMarkers(selectedKey, spanMarkerIds).length > 0;
+  const selectedDay = dayIndex(selectedKey);
+  const todayDay = dayIndex(dateKeyOf(new Date()));
+  const dayReached =
+    selectedDay != null && todayDay != null && selectedDay <= todayDay;
+  const spanNotice =
+    !spanOpen && dayReached && unseenMarkers(selectedKey, spanMarkerIds).length > 0;
 
   /** 长按任务:进入多选并选中当前任务 */
   const enterSelection = useCallback((id: string) => {
