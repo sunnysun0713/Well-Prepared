@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { spanDateRangeLabel, spanProgress, type Task } from '@/data/tasks';
+import { formatRemaining, spanProgress, type Task } from '@/data/tasks';
 import { colors, radius } from '@/theme';
 
 interface Props {
@@ -41,6 +41,13 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
           Math.min(1, progress.elapsedMs / progress.totalMs) * 100,
         );
         const width = `${Math.max(2, percent)}%` as const;
+        // 备注行右侧:剩余时间(未开始/已结束按状态显示)
+        const remainText =
+          progress.status === 'overdue'
+            ? '已结束'
+            : progress.status === 'pending'
+              ? `未开始 · ${formatRemaining(progress.remainingMs)}`
+              : `剩余 ${formatRemaining(progress.remainingMs)}`;
 
         return (
           <Pressable
@@ -69,8 +76,8 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
               ) : (
                 <View style={styles.metaSpacer} />
               )}
-              <Text style={styles.dateRange} numberOfLines={1}>
-                ({spanDateRangeLabel(task)})
+              <Text style={styles.remainText} numberOfLines={1}>
+                {remainText}
               </Text>
             </View>
           </Pressable>
@@ -102,7 +109,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  /** 备注与起止日期同一行:备注在左,日期右对齐并主色加粗 */
+  /** 备注与剩余时间同一行:备注在左,剩余时间右对齐并主色加粗 */
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -111,7 +118,7 @@ const styles = StyleSheet.create({
   metaSpacer: {
     flex: 1,
   },
-  dateRange: {
+  remainText: {
     flexShrink: 0,
     fontSize: 11,
     fontWeight: '700',
