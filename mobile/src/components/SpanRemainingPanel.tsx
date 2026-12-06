@@ -1,6 +1,24 @@
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatRemaining, spanProgress, type Task } from '@/data/tasks';
+import { spanProgress, type Task } from '@/data/tasks';
 import { colors, radius } from '@/theme';
+
+/** 倒计时文案:天/时/分/秒,每秒刷新一次 */
+function formatCountdown(ms: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  if (days > 0) {
+    return hours > 0
+      ? `${days} 天 ${hours} 小时 ${mins} 分 ${secs} 秒`
+      : `${days} 天 ${mins} 分 ${secs} 秒`;
+  }
+  return hours > 0
+    ? `${hours} 小时 ${mins} 分 ${secs} 秒`
+    : `${mins} 分 ${secs} 秒`;
+}
 
 interface Props {
   /** 覆盖当前所选日期的长时任务 */
@@ -11,7 +29,12 @@ interface Props {
 
 /** 「长时任务」面板:剩余时长与进度条 */
 export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
-  const now = new Date();
+  // 每秒刷新一次,让剩余时间以倒计时形式跳动
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   if (tasks.length === 0) {
     return (
@@ -41,13 +64,13 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
           Math.min(1, progress.elapsedMs / progress.totalMs) * 100,
         );
         const width = `${Math.max(2, percent)}%` as const;
-        // 备注行右侧:剩余时间(未开始/已结束按状态显示)
+        // 备注行右侧:剩余时间倒计时(未开始/已结束按状态显示)
         const remainText =
           progress.status === 'overdue'
             ? '已结束'
             : progress.status === 'pending'
-              ? `未开始 · ${formatRemaining(progress.remainingMs)}`
-              : `剩余 ${formatRemaining(progress.remainingMs)}`;
+              ? `未开始 · ${formatCountdown(progress.remainingMs)}`
+              : `剩余 ${formatCountdown(progress.remainingMs)}`;
 
         return (
           <Pressable
