@@ -347,6 +347,44 @@ export function spanBoundariesOn(dateKey: string, spans: Task[]): SpanBoundary[]
   return result;
 }
 
+/** 长时任务进度刚好过半的时刻落在哪一天;范围非法时返回 null */
+export function spanHalfwayDateKey(span: Task): string | null {
+  if (!isSpanTask(span)) return null;
+  const startDate = parseDateKey(span.startDateKey as string);
+  const endDate = parseDateKey(span.endDateKey as string);
+  if (!startDate || !endDate) return null;
+  const [sh, sm] = timeParts(span.startTime, 0);
+  const [eh, em] = timeParts(span.endTime, 23);
+  const startAt = new Date(
+    startDate.getFullYear(),
+    startDate.getMonth(),
+    startDate.getDate(),
+    sh,
+    sm,
+  );
+  const endAt = new Date(
+    endDate.getFullYear(),
+    endDate.getMonth(),
+    endDate.getDate(),
+    eh,
+    em,
+  );
+  if (endAt.getTime() <= startAt.getTime()) return null;
+  return dateKeyOf(new Date(startAt.getTime() + (endAt.getTime() - startAt.getTime()) / 2));
+}
+
+/**
+ * 某天进度刚好过半的长时任务标记 id:
+ * 与起止标记共用「长时任务」一侧红点的已读记录,点进长时任务后一起记为已读。
+ */
+export function spanHalfwayMarkerIdsOn(dateKey: string, spans: Task[]): string[] {
+  const result: string[] = [];
+  for (const span of spans) {
+    if (spanHalfwayDateKey(span) === dateKey) result.push(`${span.id}-half`);
+  }
+  return result;
+}
+
 /**
  * 把旧存档里写在备注中的长时任务范围迁移到 spanRange 字段。
  * 新版本卡片将它显示在任务名后,备注位置留给用户自己填写的内容。

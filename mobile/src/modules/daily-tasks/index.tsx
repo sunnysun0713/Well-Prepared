@@ -17,6 +17,7 @@ import {
   duplicateTimeTaskIds,
   parseDateKey,
   spanBoundariesOn,
+  spanHalfwayMarkerIdsOn,
   type Task,
 } from '@/data/tasks';
 import { useModuleNav } from '@/modules/navigation';
@@ -151,11 +152,12 @@ export function DailyTasksScreen() {
   // 时间重复的任务 id:卡片红框提示
   const conflictIds = useMemo(() => duplicateTimeTaskIds(tasks), [tasks]);
 
-  // 当日长时任务起止:未看过时在「长时任务」一侧显示红点,点进去后记为已读
+  // 当日长时任务起止或进度过半:未看过时在「长时任务」一侧显示红点,点进去后记为已读
   const selectedKey = dateKeyOf(selectedDate);
-  const spanMarkerIds = spanBoundariesOn(selectedKey, spanTasks).map(
-    (boundary) => boundary.markerId,
-  );
+  const spanMarkerIds = [
+    ...spanBoundariesOn(selectedKey, spanTasks).map((boundary) => boundary.markerId),
+    ...spanHalfwayMarkerIdsOn(selectedKey, spanTasks),
+  ];
   const spanNotice = !spanOpen && unseenMarkers(selectedKey, spanMarkerIds).length > 0;
 
   /** 长按任务:进入多选并选中当前任务 */
