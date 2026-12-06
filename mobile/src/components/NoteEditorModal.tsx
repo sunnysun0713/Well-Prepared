@@ -22,7 +22,7 @@ const ACCENT = colors.primary;
 /** 备注最大长度,与卡片上的备注限制保持一致 */
 export const NOTE_MAX_LENGTH = 100;
 /** 文字页与来源页统一的内容高度,切换时弹窗不会一大一小 */
-const PANEL_HEIGHT = 280;
+const PANEL_HEIGHT = 420;
 
 type EditorTab = 'note' | 'source';
 
@@ -62,6 +62,8 @@ export function NoteEditorModal({
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState('');
   const [tab, setTab] = useState<EditorTab>('note');
+  // 点击来源图后全屏查看的图片下标;null 表示未打开
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   // 来源分页的实际尺寸:宽度用于分页对齐,高度用于每页图片铺满
   const [pagerSize, setPagerSize] = useState(() => ({
     width: contentWidth,
@@ -80,6 +82,9 @@ export function NoteEditorModal({
       setAdding(false);
       setAddError('');
       setTab('note');
+      setPreviewIndex(null);
+    } else {
+      setPreviewIndex(null);
     }
   }
 
@@ -155,8 +160,20 @@ export function NoteEditorModal({
     scrollToImage(0);
   };
 
+  // 全屏预览当前点开的来源图
+  const previewUri = previewIndex !== null ? draftImages[previewIndex] : undefined;
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={() => {
+        // 大图预览打开时,返回键先关预览
+        if (previewIndex !== null) setPreviewIndex(null);
+        else onClose();
+      }}
+    >
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <View style={styles.backdrop}>
           {/* 遮罩是卡片的兄弟层,拖动输入框选择文字时不会误触关闭 */}
@@ -263,8 +280,11 @@ export function NoteEditorModal({
                         style={styles.sourcePager}
                       >
                         {draftImages.map((uri, index) => (
-                          <View
+                          <Pressable
                             key={`${index}-${uri.slice(0, 32)}`}
+                            onPress={() => setPreviewIndex(index)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`查看第 ${index + 1} 张来源图片`}
                             style={{ width: pagerSize.width, height: pagerSize.height }}
                           >
                             <Image
@@ -272,7 +292,7 @@ export function NoteEditorModal({
                               style={styles.sourceImage}
                               resizeMode="contain"
                             />
-                          </View>
+                          </Pressable>
                         ))}
                       </ScrollView>
                     </View>
@@ -286,6 +306,7 @@ export function NoteEditorModal({
                     </View>
                   )}
 
+                  {/* 页码行始终占位:有无图片时图片框高度一致;空状态不显示横线 */}
                   <View style={styles.sourceMeta}>
                     {draftImages.length > 0 ? (
                       <>
@@ -301,9 +322,7 @@ export function NoteEditorModal({
                           <Text style={styles.sourceRemove}>移除这张</Text>
                         </Pressable>
                       </>
-                    ) : (
-                      <Text style={styles.sourceCounter}>—</Text>
-                    )}
+                    ) : null}
                   </View>
 
                   <Pressable
@@ -319,7 +338,7 @@ export function NoteEditorModal({
                     {adding ? (
                       <ActivityIndicator size="small" color={ACCENT} />
                     ) : (
-                      <Ionicons name="image-outline" size={16} color={ACCENT} />
+                      <Ionicons name="image-outline" size={17} color={ACCENT} />
                     )}
                     <Text style={styles.addSourceText}>
                       {adding
@@ -343,6 +362,31 @@ export function NoteEditorModal({
               </View>
             </ScrollView>
           </View>
+
+          {/* 全屏大图:叠在备注弹窗上方,避免再嵌套一层 Modal */}
+          {previewUri ? (
+            <Pressable
+              style={styles.previewBackdrop}
+              onPress={() => setPreviewIndex(null)}
+              accessibilityRole="button"
+              accessibilityLabel="关闭图片预览"
+            >
+              <Image
+                source={{ uri: previewUri }}
+                style={styles.previewImage}
+                resizeMode="contain"
+                pointerEvents="none"
+              />
+              <View style={styles.previewClose} pointerEvents="none">
+                <Ionicons name="close" size={22} color="#FFFFFF" />
+              </View>
+              <View style={styles.previewCounter} pointerEvents="none">
+                <Text style={styles.previewCounterText}>
+                  {previewIndex !== null ? `${previewIndex + 1} / ${draftImages.length}` : ''}
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -429,6 +473,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     color: '#1F2937',
+    // 去掉浏览器/系统聚焦时自带的黑框,只保留输入框本身的浅灰边
+    outlineStyle: 'solid',
+    outlineWidth: 0,
+    outlineColor: 'transparent',
   },
   counter: {
     fontSize: 11,
@@ -510,15 +558,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    height: 36,
+    gap: 7,
+    height: 42,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.primaryBorder,
     backgroundColor: colors.primarySoft,
   },
   addSourceText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
     color: colors.primary,
   },
@@ -529,7 +577,7 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
     gap: 12,
-    marginTop: 16,
+    marginTop: 8,
   },
   button: {
     flex: 1,
@@ -556,5 +604,49 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.65,
+  },
+  /** 来源图全屏预览:覆盖整个备注弹窗 */
+  previewBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 10,
+    backgroundColor: 'rgba(0, 0, 0, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+  },
+  previewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  previewClose: {
+    position: 'absolute',
+    top: 52,
+    right: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewCounter: {
+    position: 'absolute',
+    bottom: 36,
+    height: 28,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewCounterText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
   },
 });
