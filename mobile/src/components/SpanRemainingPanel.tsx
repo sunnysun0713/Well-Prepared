@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   dateRange: {
     flexShrink: 0,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     color: colors.primary,
     fontVariant: ['tabular-nums'],
   },

@@ -232,7 +232,7 @@ export function spanDateRangeLabel(task: Task): string {
   if (!start || !end) return '';
   const format = (date: Date) =>
     `${date.getFullYear()}.${date.getMonth() + 1}.${date.getDate()}`;
-  return `${format(start)} → ${format(end)}`;
+  return `${format(start)} - ${format(end)}`;
 }
 
 /** 'HH:mm' 平移分钟数,结果限制在当天 00:00–23:59 */
