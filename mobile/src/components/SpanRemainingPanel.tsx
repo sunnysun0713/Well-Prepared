@@ -61,16 +61,14 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
                 <Text style={[styles.percent, { color }]}>{percent}%</Text>
               </View>
             </View>
-            <View style={styles.metaRow}>
-              <Text style={styles.dateRange} numberOfLines={1}>
-                ({spanDateRangeLabel(task)})
+            <Text style={styles.dateRange} numberOfLines={1}>
+              ({spanDateRangeLabel(task)})
+            </Text>
+            {task.note ? (
+              <Text style={styles.note} numberOfLines={1}>
+                {task.note}
               </Text>
-              {task.note ? (
-                <Text style={styles.note} numberOfLines={1}>
-                  {task.note}
-                </Text>
-              ) : null}
-            </View>
+            ) : null}
           </Pressable>
         );
       })}
@@ -100,10 +98,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  /** 起止日期:右对齐放在进度条下方,主色加粗 */
+  dateRange: {
+    alignSelf: 'flex-end',
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+    fontVariant: ['tabular-nums'],
   },
   title: {
     flex: 1,
@@ -125,14 +126,7 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
-  dateRange: {
-    flexShrink: 0,
-    fontSize: 11,
-    color: colors.textMuted,
-    fontVariant: ['tabular-nums'],
-  },
   note: {
-    flexShrink: 1,
     fontSize: 11,
     color: colors.textSecondary,
   },
