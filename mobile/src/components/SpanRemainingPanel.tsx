@@ -35,12 +35,12 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
               : nearEnd
                 ? colors.warning
                 : colors.primary;
-        // 进度条:填充宽度 = 已进行时间比例,随时间增长;百分比紧随进度条右侧。
-        // 未开始时保留一条细线,避免看起来像没有进度条。
-        const percent = Math.round(
-          Math.min(1, progress.elapsedMs / progress.totalMs) * 100,
-        );
-        const width = `${Math.max(2, percent)}%` as const;
+        // 倒计时进度条:填充宽度 = 剩余时间比例,随时间变短;已结束时清空。
+        // 进行中剩余的极短进度仍保留一条细线,避免看起来像尚未开始。
+        const percent = Math.round(progress.remainingRatio * 100);
+        const width = `${
+          progress.status === 'overdue' ? 0 : Math.max(2, percent)
+        }%` as const;
         // 备注行右侧:剩余时间(未开始/已结束按状态显示)
         const remainText =
           progress.status === 'overdue'
