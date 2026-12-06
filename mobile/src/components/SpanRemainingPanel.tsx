@@ -76,7 +76,13 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
               ) : (
                 <View style={styles.metaSpacer} />
               )}
-              <Text style={styles.remainText} numberOfLines={1}>
+              <Text
+                style={[
+                  styles.remainText,
+                  progress.status === 'overdue' && styles.remainOverdue,
+                ]}
+                numberOfLines={1}
+              >
                 {remainText}
               </Text>
             </View>
@@ -124,6 +130,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.primary,
     fontVariant: ['tabular-nums'],
+  },
+  /** 已结束:剩余时间文案改为红色 */
+  remainOverdue: {
+    color: colors.danger,
   },
   title: {
     flex: 1,
