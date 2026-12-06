@@ -1,10 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import {
-  formatRemaining,
-  spanDateRangeLabel,
-  spanProgress,
-  type Task,
-} from '@/data/tasks';
+import { spanDateRangeLabel, spanProgress, type Task } from '@/data/tasks';
 import { colors, radius } from '@/theme';
 
 interface Props {
@@ -40,18 +35,12 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
               : nearEnd
                 ? colors.warning
                 : colors.primary;
-        const text =
-          progress.status === 'overdue'
-            ? '已结束'
-            : progress.status === 'pending'
-              ? `未开始 · ${formatRemaining(progress.remainingMs)}`
-              : `剩余 ${formatRemaining(progress.remainingMs)}`;
-        // 倒计时进度条:填充宽度 = 剩余时间比例,随时间变短;已结束时清空。
-        // 进行中剩余的极短进度仍保留一条细线,避免看起来像尚未开始。
-        const percent = Math.round(progress.remainingRatio * 100);
-        const width = `${
-          progress.status === 'overdue' ? 0 : Math.max(2, percent)
-        }%` as const;
+        // 进度条:填充宽度 = 已进行时间比例,随时间增长;百分比紧随进度条右侧。
+        // 未开始时保留一条细线,避免看起来像没有进度条。
+        const percent = Math.round(
+          Math.min(1, progress.elapsedMs / progress.totalMs) * 100,
+        );
+        const width = `${Math.max(2, percent)}%` as const;
 
         return (
           <Pressable
@@ -65,7 +54,12 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
               <Text style={styles.title} numberOfLines={1}>
                 {task.title}
               </Text>
-              <Text style={[styles.remaining, { color }]}>{text}</Text>
+              <View style={styles.progressWrap}>
+                <View style={styles.track}>
+                  <View style={[styles.fill, { width, backgroundColor: color }]} />
+                </View>
+                <Text style={[styles.percent, { color }]}>{percent}%</Text>
+              </View>
             </View>
             <View style={styles.metaRow}>
               <Text style={styles.dateRange} numberOfLines={1}>
@@ -76,9 +70,6 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
                   {task.note}
                 </Text>
               ) : null}
-            </View>
-            <View style={styles.track}>
-              <View style={[styles.fill, { width, backgroundColor: color }]} />
             </View>
           </Pressable>
         );
@@ -120,10 +111,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.text,
   },
-  remaining: {
+  /** 标题右侧:短而粗的进度条 + 百分比 */
+  progressWrap: {
     flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  percent: {
+    minWidth: 34,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
+    textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
   dateRange: {
@@ -138,7 +137,8 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   track: {
-    height: 6,
+    width: 52,
+    height: 10,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceMuted,
     overflow: 'hidden',
