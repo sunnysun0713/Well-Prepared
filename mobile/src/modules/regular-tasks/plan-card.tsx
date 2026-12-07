@@ -10,6 +10,7 @@ import {
   nextStudyDay,
   planEndDateKey,
   progressRatio,
+  studyDayIndexOf,
 } from './plan';
 import type { RegularPlan } from './types';
 
@@ -33,6 +34,9 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
   const studyToday = isStudyDay(plan, today);
   const ratio = progressRatio(plan);
   const percent = Math.round(ratio * 100);
+  // 今日对应的学习日内容副标题(AI 按学习内容生成)
+  const studyIndex = studyDayIndexOf(plan, today);
+  const todayContent = studyIndex > 0 ? plan.dayContents?.[studyIndex - 1] : undefined;
 
   const statusText = (() => {
     if (!started) {
@@ -95,6 +99,13 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
             const groupDone = completedInGroup(plan, todayKey, group);
             const target = groupTargetForDay(plan, todayKey, group);
             const complete = groupDone >= target;
+            // 新学组显示当日新学内容,复习组显示当日复习内容;每个副标题对应一组
+            const texts = group.label.includes('新')
+              ? todayContent?.newTexts
+              : group.label.includes('复')
+                ? todayContent?.reviewTexts
+                : undefined;
+            const subtitle = texts?.join('、');
             return (
               <Pressable
                 key={group.id}
@@ -109,26 +120,36 @@ export function PlanCard({ plan, today, onIncrement, onOpenStats, onOpenActions 
                   pressed && styles.groupButtonPressed,
                 ]}
               >
-                <Text
-                  style={[styles.groupLabel, complete && styles.groupLabelDone]}
-                  numberOfLines={1}
-                >
-                  {group.label}
-                </Text>
-                <View style={styles.groupCountRow}>
+                <View style={styles.groupTopRow}>
                   <Text
-                    style={[styles.groupCountText, complete && styles.groupCountTextDone]}
+                    style={[styles.groupLabel, complete && styles.groupLabelDone]}
+                    numberOfLines={1}
                   >
-                    {groupDone}/{target} 组
+                    {group.label}
                   </Text>
-                  {complete ? (
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={16}
-                      color={colors.primary}
-                    />
-                  ) : null}
+                  <View style={styles.groupCountRow}>
+                    <Text
+                      style={[styles.groupCountText, complete && styles.groupCountTextDone]}
+                    >
+                      {groupDone}/{target} 组
+                    </Text>
+                    {complete ? (
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={16}
+                        color={colors.primary}
+                      />
+                    ) : null}
+                  </View>
                 </View>
+                {subtitle ? (
+                  <Text
+                    style={[styles.groupSubtitle, complete && styles.groupSubtitleDone]}
+                    numberOfLines={1}
+                  >
+                    {subtitle}
+                  </Text>
+                ) : null}
               </Pressable>
             );
           })}
@@ -208,23 +229,24 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   groupRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 10,
     marginTop: 2,
   },
   groupButton: {
-    flexGrow: 1,
-    flexBasis: '45%',
-    height: 60,
+    minHeight: 60,
     borderRadius: 18,
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
+    paddingVertical: 12,
+    justifyContent: 'center',
+    gap: 4,
+    ...shadow.raised,
+  },
+  groupTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    ...shadow.raised,
   },
   groupButtonDone: {
     backgroundColor: colors.primarySoft,
@@ -254,6 +276,16 @@ const styles = StyleSheet.create({
   },
   groupCountTextDone: {
     color: colors.primary,
+  },
+  /** 主标题下方的内容副标题:如「学习第二章」「复习第一章」 */
+  groupSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.85)',
+  },
+  groupSubtitleDone: {
+    color: colors.textSecondary,
   },
   restPanel: {
     flexDirection: 'row',

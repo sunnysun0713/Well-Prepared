@@ -183,10 +183,6 @@ export function RegularTasksScreen() {
         plan={plan}
         onClose={() => setActionsOpen(false)}
         onDelete={deletePlan}
-        onReset={() => {
-          setActionsOpen(false);
-          if (plan) openPlanConfig(plan.id);
-        }}
       />
       <RenamePlanModal
         visible={renameOpen}

@@ -61,6 +61,21 @@ export function isStudyDayKey(plan: RegularPlan, key: string): boolean {
   return date ? isStudyDay(plan, date) : false;
 }
 
+/** 某个日期是计划内的第几个学习日(1 起);非学习日或计划外返回 0 */
+export function studyDayIndexOf(plan: RegularPlan, date: Date): number {
+  if (!isStudyDay(plan, date)) return 0;
+  const start = parseDateKey(plan.startDateKey);
+  if (!start) return 0;
+  const target = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  let count = 0;
+  for (let i = 0; cursor.getTime() <= target.getTime() && i < 3650; i += 1) {
+    if (isStudyDay(plan, cursor)) count += 1;
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return count;
+}
+
 /** 计划内学习日总数 */
 export function studyDayCount(plan: RegularPlan): number {
   const start = parseDateKey(plan.startDateKey);

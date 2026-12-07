@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -14,31 +16,34 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
+import { useAiSettings } from '@/ai/settings';
+import { sourceImageDataUri } from '@/data/task-sources';
 import { dateKeyOf, dayIndex } from '@/data/tasks';
 import { colors, radius, shadow } from '@/theme';
-import { planEndDateKey } from './plan';
+import { planEndDateKey, WEEKDAY_LABELS, WEEKDAY_ORDER } from './plan';
 import {
   buildAmountOptions,
   buildRegularPlan,
-  estimateFinish,
   learnedUnits,
   masteredUnits,
   nearestAmount,
   perGroupUnits,
   planConfigFromPlan,
-  type FinishEstimate,
   type PlanConfigValues,
 } from './plan-config';
+import { analyzeScopeWithAi, type ScopeAnalysis } from './ai-plan';
 import { useRegularPlans } from './store';
-import type { ReviewStrategy } from './types';
+import type { PlanDayContent, ReviewStrategy } from './types';
 
 const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
-const UNIT_OPTIONS = ['词', '页', '题', '课', '组'] as const;
-/** 每日数量列表的单行高度与可见行数 */
+/** 轮数滚轮的单行高度与可见行数(3 行更紧凑) */
 const ROW_HEIGHT = 68;
-const VISIBLE_ROWS = 5;
+const VISIBLE_ROWS = 3;
+/** 每日新学照片上限(与新建计划向导一致) */
+const MAX_PHOTOS = 6;
 
 /** 新建计划的默认值:用户先点顶部卡片改成自己的范围 */
 const DEFAULT_CONFIG: PlanConfigValues = {
@@ -47,17 +52,47 @@ const DEFAULT_CONFIG: PlanConfigValues = {
   unitLabel: '词',
   dailyNew: 30,
   reviewStrategy: 'dynamic',
-  dailyReview: 30,
+  memoryRounds: 1,
 };
+
+/** 多轮复习可选的轮数:1 轮 = 复习 1 遍 */
+const ROUND_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 type TabKey = 'new' | 'review';
 
-/** 完整日期文案(计划跨年时也能看清年份) */
-function fullDate(date: Date): string {
-  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+/** 标题是否还是默认值:是则允许 AI 用照片内容生成更贴切的标题 */
+function isDefaultTitle(value: string): boolean {
+  const trimmed = value.trim();
+  return !trimmed || trimmed === DEFAULT_CONFIG.title;
 }
 
-/* ============================== 每日数量选择 ============================== */
+/** 照片列表是否与上次 AI 规划时一致(按引用比较,照片只在增删时整体替换) */
+function sameImages(a: string[] | null, b: string[]): boolean {
+  return a != null && a.length === b.length && a.every((uri, index) => uri === b[index]);
+}
+
+/** 复习策略 + 多轮复习轮数:变化后 AI 的每日新学量要重新规划 */
+function reviewKeyOf(strategy: ReviewStrategy, rounds: number): string {
+  return `${strategy}:${strategy === 'multi_round' ? rounds : 0}`;
+}
+
+/** AI 规划快照:内容照片 / 时间照片 / 两项一次性要求 / 复习策略 / 学习日 */
+function noteKeyOf(
+  contentNote: string,
+  timeNote: string,
+  reviewKey: string,
+  weekdays: number[],
+): string {
+  const days = [...weekdays].sort((a, b) => a - b).join(',');
+  return `${contentNote.trim()}\u0000${timeNote.trim()}\u0000${reviewKey}\u0000${days}`;
+}
+
+/** 复习策略对应的记忆模式(内容要求按模式存进 memoryNotes) */
+function memoryModeOfStrategy(strategy: ReviewStrategy): 'ebbinghaus' | 'multi_round' {
+  return strategy === 'dynamic' ? 'ebbinghaus' : 'multi_round';
+}
+
+/* ============================== 数量滚轮 ============================== */
 
 interface AmountListProps {
   options: number[];
@@ -65,14 +100,30 @@ interface AmountListProps {
   unitLabel: string;
   perGroup: number;
   onChange: (value: number) => void;
+  /** 数字后的单位文案,默认用 unitLabel */
+  suffix?: string;
+  /** 选中行的补充说明,默认「共 N 组,每组约 X」 */
+  describe?: (value: number) => string;
+  /** 无障碍标签前缀,默认「每日」 */
+  labelPrefix?: string;
 }
 
 /**
- * 每日数量滚轮列表(对齐参考图):
- * 中间一行为当前值,左侧蓝色对勾,同行显示「共 N 组,每组约 X」;
+ * 数量滚轮列表:
+ * 中间一行为当前值,左侧蓝色对勾,同行显示说明;
  * 上下行为灰色候选值,滑动停稳后吸附到最近一档。
  */
-function AmountList({ options, value, unitLabel, perGroup, onChange }: AmountListProps) {
+function AmountList({
+  options,
+  value,
+  unitLabel,
+  perGroup,
+  onChange,
+  suffix,
+  describe,
+  labelPrefix = '每日',
+}: AmountListProps) {
+  const unit = suffix ?? unitLabel;
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const draggingRef = useRef(false);
   const lastOffsetRef = useRef(0);
@@ -180,7 +231,7 @@ function AmountList({ options, value, unitLabel, perGroup, onChange }: AmountLis
               }}
               accessibilityRole="radio"
               accessibilityState={{ checked: active }}
-              accessibilityLabel={`每日 ${option} ${unitLabel}`}
+              accessibilityLabel={`${labelPrefix} ${option} ${unit}`}
               style={[styles.amountRow, active && styles.amountRowActive]}
             >
               {active ? (
@@ -190,12 +241,13 @@ function AmountList({ options, value, unitLabel, perGroup, onChange }: AmountLis
               ) : null}
               <Text style={[styles.amountValue, active && styles.amountValueActive]}>
                 {option}
-                {unitLabel}
+                {unit}
               </Text>
               {active ? (
                 <Text style={styles.amountSub} numberOfLines={1}>
-                  共 {Math.round(option / perGroup)} 组,每组约 {perGroup}
-                  {unitLabel}
+                  {describe
+                    ? describe(option)
+                    : `共 ${Math.round(option / perGroup)} 组,每组约 ${perGroup}${unitLabel}`}
                 </Text>
               ) : null}
             </Pressable>
@@ -211,34 +263,10 @@ function AmountList({ options, value, unitLabel, perGroup, onChange }: AmountLis
   );
 }
 
-/* ============================== 预计学完 ============================== */
-
-function EstimateRow({ estimate }: { estimate: FinishEstimate }) {
-  if (estimate.done) {
-    return (
-      <View style={styles.estimateRow}>
-        <Ionicons name="checkmark-circle" size={14} color={colors.primary} />
-        <Text style={styles.estimateText}> 全部内容已学完</Text>
-      </View>
-    );
-  }
-  return (
-    <View style={styles.estimateRow}>
-      <Text style={styles.estimateText}>预计 </Text>
-      {estimate.endDate ? (
-        <Text style={styles.estimateDate}>{fullDate(estimate.endDate)}</Text>
-      ) : (
-        <Text style={styles.estimateDate}>—</Text>
-      )}
-      <Text style={styles.estimateText}> 学完 · 剩余 {estimate.daysLeft} 天</Text>
-    </View>
-  );
-}
-
 /* ============================== 复习策略卡 ============================== */
 
 interface ReviewCardProps {
-  icon: 'pulse-outline' | 'locate-outline';
+  icon: 'pulse-outline' | 'repeat-outline';
   title: string;
   description: string;
   recommended?: boolean;
@@ -292,62 +320,142 @@ function ReviewCard({
   );
 }
 
-/* ============================== 计划信息弹窗 ============================== */
+/* ============================== 照片录入板块 ============================== */
 
-interface MetaDraft {
+interface PhotoInputSectionProps {
   title: string;
-  totalText: string;
-  unitLabel: string;
+  icon: 'images-outline' | 'time-outline';
+  uploadTitle: string;
+  uploadSub: string;
+  images: string[];
+  picking: boolean;
+  disabled: boolean;
+  onPick: () => void;
+  onRemove: (index: number) => void;
 }
+
+/** 一个照片录入板块:标题行 + 添加按钮 + 空态上传区 / 缩略图列表 */
+function PhotoInputSection({
+  title,
+  icon,
+  uploadTitle,
+  uploadSub,
+  images,
+  picking,
+  disabled,
+  onPick,
+  onRemove,
+}: PhotoInputSectionProps) {
+  return (
+    <View style={styles.sectionBlock}>
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        <Pressable
+          onPress={onPick}
+          disabled={picking || disabled}
+          accessibilityRole="button"
+          accessibilityLabel={`${title}添加照片`}
+          style={({ pressed }) => [styles.photoAddChip, pressed && styles.pressed]}
+        >
+          {picking ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Ionicons name={icon} size={15} color={colors.primary} />
+          )}
+          <Text style={styles.photoAddText}>添加照片</Text>
+        </Pressable>
+      </View>
+
+      {images.length === 0 ? (
+        <Pressable
+          onPress={onPick}
+          disabled={picking || disabled}
+          accessibilityRole="button"
+          accessibilityLabel={uploadTitle}
+          style={({ pressed }) => [styles.uploadZone, pressed && styles.pressed]}
+        >
+          <Ionicons name="camera-outline" size={28} color={colors.primary} />
+          <Text style={styles.uploadTitle}>{uploadTitle}</Text>
+          <Text style={styles.uploadSub}>{uploadSub}</Text>
+        </Pressable>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.thumbRow}
+        >
+          {images.map((uri, index) => (
+            <View key={`${title}-photo-${index}`} style={styles.thumbWrap}>
+              <Image source={{ uri }} style={styles.thumbImg} resizeMode="cover" />
+              <Pressable
+                onPress={() => onRemove(index)}
+                disabled={disabled}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={`移除${title}第 ${index + 1} 张照片`}
+                style={styles.thumbRemove}
+              >
+                <Ionicons name="close" size={12} color="#FFFFFF" />
+              </Pressable>
+            </View>
+          ))}
+          {images.length < MAX_PHOTOS ? (
+            <Pressable
+              onPress={onPick}
+              disabled={picking || disabled}
+              accessibilityRole="button"
+              accessibilityLabel={`${title}继续添加照片`}
+              style={({ pressed }) => [styles.thumbAdd, pressed && styles.pressed]}
+            >
+              <Ionicons name="add" size={22} color={colors.primary} />
+              <Text style={styles.thumbAddText}>
+                {images.length}/{MAX_PHOTOS}
+              </Text>
+            </Pressable>
+          ) : null}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+/* ============================== 计划信息弹窗 ============================== */
 
 interface MetaModalProps {
   visible: boolean;
   title: string;
-  totalText: string;
-  unitLabel: string;
   onCancel: () => void;
-  onSave: (draft: MetaDraft) => void;
+  onSave: (title: string) => void;
 }
 
-/** 修改计划名称与总数量:顶部卡片入口 */
+/** 修改计划名称:顶部卡片入口 */
 function PlanMetaModal({
   visible,
   title,
-  totalText,
-  unitLabel,
   onCancel,
   onSave,
 }: MetaModalProps) {
   const [prevVisible, setPrevVisible] = useState(visible);
   const [draftTitle, setDraftTitle] = useState(title);
-  const [draftTotal, setDraftTotal] = useState(totalText);
-  const [draftUnit, setDraftUnit] = useState(unitLabel);
-  const [focused, setFocused] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
   const [error, setError] = useState('');
 
   if (visible !== prevVisible) {
     setPrevVisible(visible);
     if (visible) {
       setDraftTitle(title);
-      setDraftTotal(totalText);
-      setDraftUnit(unitLabel);
-      setFocused(null);
+      setFocused(false);
       setError('');
     }
   }
 
   const save = () => {
     const trimmed = draftTitle.trim();
-    const total = Number.parseInt(draftTotal, 10);
     if (!trimmed) {
       setError('请填写计划名称');
       return;
     }
-    if (!Number.isFinite(total) || total < 1 || total > 100_000) {
-      setError('总数量请填写 1–100000 之间的整数');
-      return;
-    }
-    onSave({ title: trimmed, totalText: String(total), unitLabel: draftUnit });
+    onSave(trimmed);
   };
 
   return (
@@ -359,15 +467,15 @@ function PlanMetaModal({
             <Text style={styles.metaTitle}>计划信息</Text>
 
             <Text style={styles.fieldLabel}>计划名称</Text>
-            <View style={[styles.fieldBox, focused === 'title' && styles.fieldBoxFocused]}>
+            <View style={[styles.fieldBox, focused && styles.fieldBoxFocused]}>
               <TextInput
                 value={draftTitle}
                 onChangeText={(value) => {
                   setDraftTitle(value);
                   if (error) setError('');
                 }}
-                onFocus={() => setFocused('title')}
-                onBlur={() => setFocused(null)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
                 style={styles.fieldInput}
                 placeholder="如:四级高频700词"
                 placeholderTextColor={colors.textMuted}
@@ -376,57 +484,6 @@ function PlanMetaModal({
                 accessibilityLabel="计划名称"
               />
             </View>
-
-            <Text style={styles.fieldLabel}>总数量</Text>
-            <View style={styles.totalRow}>
-              <View
-                style={[
-                  styles.fieldBox,
-                  styles.totalInputBox,
-                  focused === 'total' && styles.fieldBoxFocused,
-                ]}
-              >
-                <TextInput
-                  value={draftTotal}
-                  onChangeText={(value) => {
-                    setDraftTotal(value.replace(/[^0-9]/g, '').slice(0, 6));
-                    if (error) setError('');
-                  }}
-                  onFocus={() => setFocused('total')}
-                  onBlur={() => setFocused(null)}
-                  style={styles.fieldInput}
-                  keyboardType="numeric"
-                  placeholder="739"
-                  placeholderTextColor={colors.textMuted}
-                  accessibilityLabel="总数量"
-                />
-              </View>
-              <View style={styles.unitRow}>
-                {UNIT_OPTIONS.map((unit) => {
-                  const active = draftUnit === unit;
-                  return (
-                    <Pressable
-                      key={unit}
-                      onPress={() => setDraftUnit(unit)}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: active }}
-                      style={({ pressed }) => [
-                        styles.unitChip,
-                        active && styles.unitChipActive,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Text
-                        style={[styles.unitChipText, active && styles.unitChipTextActive]}
-                      >
-                        {unit}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-            <Text style={styles.metaHint}>总数量用于计算学习进度和预计完成日期</Text>
 
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
@@ -449,7 +506,7 @@ function PlanMetaModal({
                 ]}
                 onPress={save}
                 accessibilityRole="button"
-                accessibilityLabel="保存计划信息"
+                accessibilityLabel="保存计划名称"
               >
                 <Text style={styles.modalConfirmText}>保存</Text>
               </Pressable>
@@ -522,18 +579,22 @@ interface Props {
 
 /**
  * 规律计划录入页(打开新页面):
- * 顶部范围卡片(可改名 / 改总量 / 重置进度) + 每日新学 / 每日复习两个标签。
- * 每日新学用滚轮列表直接选每天学多少;每日复习在动态复习(艾宾浩斯)
- * 与定量复习(自己选每日复习量)之间切换。底部保存计划。
+ * 顶部范围卡片(改名 / 重置进度) + 每日新学 / 每日复习两个标签。
+ * 每日新学录入学习内容与时间照片(可各写一条给 AI 的要求),并选择每周
+ * 学习日;保存时由 AI 识别内容量并规划每日新学量,复习按「每日复习」
+ * 选择的动态/定量策略排期。
  */
 export function PlanConfigScreen({ planId }: Props) {
   const router = useRouter();
+  const { settings } = useAiSettings();
   const { plans, addPlan, updatePlan, resetProgress } = useRegularPlans();
   const plan = planId ? plans.find((item) => item.id === planId) ?? null : null;
 
   // 已有计划还原配置;数据尚未从存档加载完成时先按默认值展示,加载后重新初始化
   const configKey = plan ? `plan:${plan.id}` : planId ? `missing:${planId}` : '__new__';
   const initialConfig = plan ? planConfigFromPlan(plan) : DEFAULT_CONFIG;
+  const initialWeekdays =
+    plan && plan.weekdays.length > 0 ? [...plan.weekdays] : [...ALL_WEEKDAYS];
   const [initKey, setInitKey] = useState(configKey);
   const [title, setTitle] = useState(initialConfig.title);
   const [totalText, setTotalText] = useState(String(initialConfig.totalAmount));
@@ -542,11 +603,44 @@ export function PlanConfigScreen({ planId }: Props) {
   const [reviewStrategy, setReviewStrategy] = useState<ReviewStrategy>(
     initialConfig.reviewStrategy,
   );
-  const [dailyReview, setDailyReview] = useState(initialConfig.dailyReview);
+  const [memoryRounds, setMemoryRounds] = useState(initialConfig.memoryRounds);
   const [tab, setTab] = useState<TabKey>('new');
   const [metaOpen, setMetaOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [error, setError] = useState('');
+  // 每日新学:学习内容照片 + 时间照片 + 给 AI 的一次性要求
+  const [contentImages, setContentImages] = useState<string[]>(
+    plan?.scopeImages ? [...plan.scopeImages] : [],
+  );
+  const [timeImages, setTimeImages] = useState<string[]>(
+    plan?.timeImages ? [...plan.timeImages] : [],
+  );
+  const [contentNote, setContentNote] = useState(
+    plan?.memoryNotes?.[memoryModeOfStrategy(initialConfig.reviewStrategy)] ?? '',
+  );
+  const [timeNote, setTimeNote] = useState(plan?.timeNote ?? '');
+  // AI 识别内容时生成的每日新学 / 复习副标题(按学习日顺序)
+  const [dayContents, setDayContents] = useState<PlanDayContent[] | undefined>(
+    plan?.dayContents ? [...plan.dayContents] : undefined,
+  );
+  const [weekdays, setWeekdays] = useState<number[]>(initialWeekdays);
+  const [pickingTarget, setPickingTarget] = useState<'content' | 'time' | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  // 上次 AI 规划对应的照片与要求快照;与当前不一致时保存前重新规划
+  const [analysisContent, setAnalysisContent] = useState<string[] | null>(
+    plan?.scopeImages ? [...plan.scopeImages] : null,
+  );
+  const [analysisTime, setAnalysisTime] = useState<string[]>(
+    plan?.timeImages ? [...plan.timeImages] : [],
+  );
+  const [analysisNotes, setAnalysisNotes] = useState<string | null>(
+    noteKeyOf(
+      plan?.memoryNotes?.[memoryModeOfStrategy(initialConfig.reviewStrategy)] ?? '',
+      plan?.timeNote ?? '',
+      reviewKeyOf(initialConfig.reviewStrategy, initialConfig.memoryRounds),
+      initialWeekdays,
+    ),
+  );
 
   if (configKey !== initKey) {
     setInitKey(configKey);
@@ -556,8 +650,28 @@ export function PlanConfigScreen({ planId }: Props) {
     setUnitLabel(next.unitLabel);
     setDailyNew(next.dailyNew);
     setReviewStrategy(next.reviewStrategy);
-    setDailyReview(next.dailyReview);
+    setMemoryRounds(next.memoryRounds);
     setError('');
+    setContentImages(plan?.scopeImages ? [...plan.scopeImages] : []);
+    setTimeImages(plan?.timeImages ? [...plan.timeImages] : []);
+    setContentNote(plan?.memoryNotes?.[memoryModeOfStrategy(next.reviewStrategy)] ?? '');
+    setTimeNote(plan?.timeNote ?? '');
+    setDayContents(plan?.dayContents ? [...plan.dayContents] : undefined);
+    const nextWeekdays =
+      plan && plan.weekdays.length > 0 ? [...plan.weekdays] : [...ALL_WEEKDAYS];
+    setWeekdays(nextWeekdays);
+    setAnalysisContent(plan?.scopeImages ? [...plan.scopeImages] : null);
+    setAnalysisTime(plan?.timeImages ? [...plan.timeImages] : []);
+    setAnalysisNotes(
+      noteKeyOf(
+        plan?.memoryNotes?.[memoryModeOfStrategy(next.reviewStrategy)] ?? '',
+        plan?.timeNote ?? '',
+        reviewKeyOf(next.reviewStrategy, next.memoryRounds),
+        nextWeekdays,
+      ),
+    );
+    setPickingTarget(null);
+    setAnalyzing(false);
   }
 
   const totalAmount = Math.max(1, Number.parseInt(totalText, 10) || 1);
@@ -566,25 +680,28 @@ export function PlanConfigScreen({ planId }: Props) {
     () => buildAmountOptions(totalAmount, perGroup),
     [totalAmount, perGroup],
   );
-  const reviewOptions = useMemo(
-    () => buildAmountOptions(totalAmount, perGroup, 30),
-    [totalAmount, perGroup],
-  );
   // 改总量 / 单位后,原选择可能不在候选里,展示与保存都用最近一档
   const effectiveDailyNew = nearestAmount(dailyNew, newOptions);
-  const effectiveDailyReview = nearestAmount(dailyReview, reviewOptions);
+  const effectiveRounds = nearestAmount(memoryRounds, ROUND_OPTIONS);
 
   const learned = plan ? Math.min(learnedUnits(plan), totalAmount) : 0;
   const mastered = plan ? Math.min(masteredUnits(plan), learned) : 0;
   const percent = Math.max(0, Math.min(100, Math.round((learned / totalAmount) * 100)));
-  const estimate = estimateFinish({
-    totalAmount,
-    dailyNew: effectiveDailyNew,
-    unitLabel,
-    startDateKey: plan?.startDateKey ?? dateKeyOf(new Date()),
-    weekdays: plan?.weekdays ?? ALL_WEEKDAYS,
-    learnedUnits: learned,
-  });
+  const masteredPercent = Math.max(
+    0,
+    Math.min(100, Math.round((mastered / totalAmount) * 100)),
+  );
+  // 当前设置下的规划快照:照片 / 一次性要求 / 复习策略 / 学习日变化后,保存前重新让 AI 规划
+  const analysisFresh =
+    sameImages(analysisContent, contentImages) &&
+    sameImages(analysisTime, timeImages) &&
+    analysisNotes ===
+      noteKeyOf(
+        contentNote,
+        timeNote,
+        reviewKeyOf(reviewStrategy, effectiveRounds),
+        weekdays,
+      );
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -595,26 +712,144 @@ export function PlanConfigScreen({ planId }: Props) {
     setMetaOpen(true);
   };
 
-  const applyMeta = (draft: MetaDraft) => {
-    const nextTotal = Math.max(1, Number.parseInt(draft.totalText, 10) || 1);
-    const nextPerGroup = perGroupUnits(draft.unitLabel);
-    setTitle(draft.title);
-    setTotalText(draft.totalText);
-    setUnitLabel(draft.unitLabel);
-    setDailyNew(nearestAmount(dailyNew, buildAmountOptions(nextTotal, nextPerGroup)));
-    setDailyReview(
-      nearestAmount(dailyReview, buildAmountOptions(nextTotal, nextPerGroup, 30)),
-    );
+  const applyMeta = (nextTitle: string) => {
+    setTitle(nextTitle);
     setMetaOpen(false);
   };
 
-  const save = () => {
+  /** 切换学习日;至少保留一天 */
+  const toggleWeekday = (day: number) => {
+    setWeekdays((prev) => {
+      if (prev.includes(day)) {
+        return prev.length === 1 ? prev : prev.filter((d) => d !== day);
+      }
+      return [...prev, day];
+    });
+    setError('');
+  };
+
+  /** AI 已配置时,按照片与一次性要求识别内容并规划每日新学量 */
+  const runAnalysis = async (): Promise<ScopeAnalysis | null> => {
+    const apiKey = settings.apiKeys[settings.providerId] ?? '';
+    if (!apiKey) {
+      setError('照片需要 AI 识别:请先在规律任务页右上角的 AI 设置中填写 API Key');
+      return null;
+    }
+    setError('');
+    setAnalyzing(true);
+    try {
+      const result = await analyzeScopeWithAi(
+        {
+          title,
+          images: contentImages,
+          timeImages,
+          contentNote: contentNote.trim() || undefined,
+          timeNote: timeNote.trim() || undefined,
+          weekdays,
+          reviewStrategy,
+          memoryRounds: effectiveRounds,
+          unitLabel,
+        },
+        settings.providerId,
+        settings.customModel,
+        apiKey,
+      );
+      setTotalText(String(result.totalAmount));
+      setUnitLabel(result.unitLabel);
+      setDailyNew(result.dailyNew);
+      setDayContents(result.dayContents);
+      setTitle((prev) => (isDefaultTitle(prev) ? result.title : prev));
+      setAnalysisContent(contentImages);
+      setAnalysisTime(timeImages);
+      setAnalysisNotes(
+        noteKeyOf(
+          contentNote,
+          timeNote,
+          reviewKeyOf(reviewStrategy, effectiveRounds),
+          weekdays,
+        ),
+      );
+      return result;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'AI 规划失败,请重试');
+      setAnalysisContent(null);
+      return null;
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  /** 从相册添加学习内容 / 时间照片(保存时交给 AI 规划) */
+  const pickPhotos = async (target: 'content' | 'time') => {
+    if (pickingTarget || analyzing) return;
+    const current = target === 'content' ? contentImages : timeImages;
+    if (current.length >= MAX_PHOTOS) {
+      setError(`最多添加 ${MAX_PHOTOS} 张照片`);
+      return;
+    }
+    setError('');
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.7,
+      allowsMultipleSelection: true,
+      selectionLimit: MAX_PHOTOS - current.length,
+    });
+    if (picked.canceled || picked.assets.length === 0) return;
+    setPickingTarget(target);
+    try {
+      const added: string[] = [];
+      for (const asset of picked.assets) {
+        const uri = await sourceImageDataUri(asset.uri);
+        if (uri) added.push(uri);
+      }
+      if (added.length === 0) {
+        setError('图片读取失败,请换一张试试');
+        return;
+      }
+      const next = [...current, ...added].slice(0, MAX_PHOTOS);
+      if (target === 'content') setContentImages(next);
+      else setTimeImages(next);
+    } finally {
+      setPickingTarget(null);
+    }
+  };
+
+  /** 移除照片:保存时会按当前照片与要求重新规划 */
+  const removePhoto = (target: 'content' | 'time', index: number) => {
+    if (analyzing) return;
+    if (target === 'content') {
+      setContentImages((prev) => prev.filter((_, i) => i !== index));
+    } else {
+      setTimeImages((prev) => prev.filter((_, i) => i !== index));
+    }
+    setError('');
+  };
+
+  const save = async () => {
+    if (analyzing) return;
     const trimmed = title.trim();
-    const total = Number.parseInt(totalText, 10);
     if (!trimmed) {
       setError('请填写计划名称:点击顶部卡片修改');
       return;
     }
+
+    let planTitle = trimmed;
+    let total = Number.parseInt(totalText, 10);
+    let unit = unitLabel;
+    let daily = effectiveDailyNew;
+    let contents = dayContents;
+
+    // 有内容照片时:照片 / 要求或复习设置变过,先按当前「每日复习」策略重新规划
+    if (contentImages.length > 0 && !analysisFresh) {
+      const result = await runAnalysis();
+      if (!result) return;
+      total = result.totalAmount;
+      unit = result.unitLabel;
+      daily = result.dailyNew;
+      contents = result.dayContents;
+      if (isDefaultTitle(trimmed)) planTitle = result.title || planTitle;
+    }
+
     if (!Number.isFinite(total) || total < 1 || total > 100_000) {
       setError('总数量请填写 1–100000 之间的整数');
       return;
@@ -633,14 +868,19 @@ export function PlanConfigScreen({ planId }: Props) {
 
     const next = buildRegularPlan({
       plan,
-      title: trimmed,
+      title: planTitle,
       totalAmount: total,
-      unitLabel,
-      dailyNew: effectiveDailyNew,
+      unitLabel: unit,
+      dailyNew: daily,
       reviewStrategy,
-      dailyReview: effectiveDailyReview,
+      memoryRounds: effectiveRounds,
       startDateKey,
-      weekdays: plan?.weekdays ?? ALL_WEEKDAYS,
+      weekdays,
+      scopeImages: contentImages,
+      timeImages,
+      timeNote: timeNote.trim() || undefined,
+      contentNote: contentNote.trim(),
+      dayContents: contents,
     });
     if (plan) updatePlan(next);
     else addPlan(next);
@@ -675,12 +915,12 @@ export function PlanConfigScreen({ planId }: Props) {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* 顶部范围卡片:点击改名 / 改总量;右侧重置清空进度 */}
+        {/* 顶部范围卡片:点击改名;右侧重置清空进度 */}
         <View style={styles.planCard}>
           <Pressable
             onPress={openMeta}
             accessibilityRole="button"
-            accessibilityLabel="修改计划名称与总数量"
+            accessibilityLabel="修改计划名称"
             style={({ pressed }) => [styles.planMain, pressed && styles.pressed]}
           >
             <LinearGradient
@@ -689,10 +929,7 @@ export function PlanConfigScreen({ planId }: Props) {
               end={{ x: 1, y: 1 }}
               style={styles.cover}
             >
-              <Ionicons name="book-outline" size={22} color="#FFFFFF" />
-              <Text style={styles.coverLabel} numberOfLines={1}>
-                {unitLabel}
-              </Text>
+              <Ionicons name="book-outline" size={24} color="#FFFFFF" />
             </LinearGradient>
 
             <View style={styles.planInfo}>
@@ -706,13 +943,9 @@ export function PlanConfigScreen({ planId }: Props) {
               </View>
               <View style={styles.statsRow}>
                 <View style={styles.dot} />
-                <Text style={styles.statText}>已掌握 {mastered}</Text>
+                <Text style={styles.statText}>已掌握 {masteredPercent}%</Text>
                 <View style={[styles.dot, styles.dotLearned]} />
-                <Text style={styles.statText}>已学 {learned}</Text>
-                <Text style={styles.totalText}>
-                  {totalAmount}
-                  {unitLabel}
-                </Text>
+                <Text style={styles.statText}>已学 {percent}%</Text>
               </View>
             </View>
           </Pressable>
@@ -766,16 +999,94 @@ export function PlanConfigScreen({ planId }: Props) {
 
           <View style={styles.tabBody}>
             {tab === 'new' ? (
-              <AmountList
-                options={newOptions}
-                value={effectiveDailyNew}
-                unitLabel={unitLabel}
-                perGroup={perGroup}
-                onChange={(value) => {
-                  setDailyNew(value);
-                  setError('');
-                }}
-              />
+              <View style={styles.photoPanel}>
+                <PhotoInputSection
+                  title="录入学习内容"
+                  icon="images-outline"
+                  uploadTitle="添加学习内容照片"
+                  uploadSub={`教材目录 / 单词表 / 题目页 · 最多 ${MAX_PHOTOS} 张`}
+                  images={contentImages}
+                  picking={pickingTarget === 'content'}
+                  disabled={analyzing}
+                  onPick={() => void pickPhotos('content')}
+                  onRemove={(index) => removePhoto('content', index)}
+                />
+                <TextInput
+                  value={contentNote}
+                  onChangeText={(value) => {
+                    setContentNote(value);
+                    if (error) setError('');
+                  }}
+                  style={styles.noteInput}
+                  placeholder="给 AI 的要求"
+                  placeholderTextColor={colors.textMuted}
+                  multiline
+                  textAlignVertical="top"
+                  maxLength={200}
+                  editable={!analyzing}
+                  accessibilityLabel="对学习内容的一次性要求"
+                />
+
+                <View style={styles.sectionDivider} />
+
+                <PhotoInputSection
+                  title="录入时间"
+                  icon="time-outline"
+                  uploadTitle="添加时间安排照片"
+                  uploadSub={`课表 / 作息安排图 · 最多 ${MAX_PHOTOS} 张`}
+                  images={timeImages}
+                  picking={pickingTarget === 'time'}
+                  disabled={analyzing}
+                  onPick={() => void pickPhotos('time')}
+                  onRemove={(index) => removePhoto('time', index)}
+                />
+
+                <View style={styles.weekdayBlock}>
+                  <Text style={styles.weekdayLabel}>每周学习日</Text>
+                  <View style={styles.weekdayRow}>
+                    {WEEKDAY_ORDER.map((day) => {
+                      const active = weekdays.includes(day);
+                      return (
+                        <Pressable
+                          key={day}
+                          onPress={() => toggleWeekday(day)}
+                          disabled={analyzing}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          accessibilityLabel={`周${WEEKDAY_LABELS[day]}`}
+                          style={({ pressed }) => [
+                            styles.weekChip,
+                            active && styles.weekChipActive,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Text
+                            style={[styles.weekChipText, active && styles.weekChipTextActive]}
+                          >
+                            {WEEKDAY_LABELS[day]}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <TextInput
+                  value={timeNote}
+                  onChangeText={(value) => {
+                    setTimeNote(value);
+                    if (error) setError('');
+                  }}
+                  style={styles.noteInput}
+                  placeholder="给 AI 的要求"
+                  placeholderTextColor={colors.textMuted}
+                  multiline
+                  textAlignVertical="top"
+                  maxLength={200}
+                  editable={!analyzing}
+                  accessibilityLabel="对时间安排的一次性要求"
+                />
+              </View>
             ) : (
               <>
                 <View style={styles.reviewList}>
@@ -788,22 +1099,25 @@ export function PlanConfigScreen({ planId }: Props) {
                     onPress={() => setReviewStrategy('dynamic')}
                   />
                   <ReviewCard
-                    icon="locate-outline"
-                    title="定量复习"
-                    description="自主决定复习量,优先巩固最易遗忘的词"
-                    active={reviewStrategy === 'fixed'}
-                    onPress={() => setReviewStrategy('fixed')}
+                    icon="repeat-outline"
+                    title="多轮复习"
+                    description="学过的内容按轮数滚动复习,越学越牢"
+                    active={reviewStrategy === 'multi_round'}
+                    onPress={() => setReviewStrategy('multi_round')}
                   />
                 </View>
 
-                {reviewStrategy === 'fixed' ? (
+                {reviewStrategy === 'multi_round' ? (
                   <AmountList
-                    options={reviewOptions}
-                    value={effectiveDailyReview}
+                    options={ROUND_OPTIONS}
+                    value={effectiveRounds}
                     unitLabel={unitLabel}
                     perGroup={perGroup}
+                    suffix="轮"
+                    labelPrefix="复习"
+                    describe={(value) => `每份内容复习 ${value} 遍`}
                     onChange={(value) => {
-                      setDailyReview(value);
+                      setMemoryRounds(value);
                       setError('');
                     }}
                   />
@@ -817,8 +1131,6 @@ export function PlanConfigScreen({ planId }: Props) {
                 )}
               </>
             )}
-
-            <EstimateRow estimate={estimate} />
           </View>
         </View>
       </ScrollView>
@@ -826,20 +1138,30 @@ export function PlanConfigScreen({ planId }: Props) {
       <View style={styles.footer}>
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
         <Pressable
-          onPress={save}
+          onPress={() => void save()}
+          disabled={analyzing}
           accessibilityRole="button"
-          accessibilityLabel="保存计划"
-          style={({ pressed }) => [styles.saveButton, pressed && styles.saveButtonPressed]}
+          accessibilityLabel={analyzing ? 'AI 正在规划' : '保存计划'}
+          style={({ pressed }) => [
+            styles.saveButton,
+            analyzing && styles.saveButtonBusy,
+            pressed && !analyzing && styles.saveButtonPressed,
+          ]}
         >
-          <Text style={styles.saveText}>保存计划</Text>
+          {analyzing ? (
+            <>
+              <ActivityIndicator size="small" color={colors.onPrimary} />
+              <Text style={styles.saveText}>AI 规划中…</Text>
+            </>
+          ) : (
+            <Text style={styles.saveText}>保存计划</Text>
+          )}
         </Pressable>
       </View>
 
       <PlanMetaModal
         visible={metaOpen}
         title={title}
-        totalText={totalText}
-        unitLabel={unitLabel}
         onCancel={() => setMetaOpen(false)}
         onSave={applyMeta}
       />
@@ -906,17 +1228,11 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   cover: {
-    width: 56,
+    width: 68,
     height: 74,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-  },
-  coverLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(255, 255, 255, 0.92)',
   },
   planInfo: {
     flex: 1,
@@ -957,12 +1273,6 @@ const styles = StyleSheet.create({
   statText: {
     fontSize: 11,
     color: colors.textSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  totalText: {
-    marginLeft: 'auto',
-    fontSize: 11,
-    color: colors.textMuted,
     fontVariant: ['tabular-nums'],
   },
   resetButton: {
@@ -1020,6 +1330,162 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
 
+  /* 每日新学:学习内容 / 时间两块照片录入 */
+  photoPanel: {
+    paddingTop: 12,
+    paddingHorizontal: 2,
+    gap: 12,
+  },
+  sectionBlock: {
+    gap: 10,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  sectionTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  sectionDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+    marginVertical: 2,
+  },
+  noteInput: {
+    minHeight: 64,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.bg,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.text,
+    outlineStyle: 'solid',
+    outlineWidth: 0,
+    outlineColor: 'transparent',
+  },
+  weekdayBlock: {
+    gap: 6,
+  },
+  weekdayLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  weekdayRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  weekChip: {
+    flex: 1,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weekChipActive: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primaryBorder,
+  },
+  weekChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  weekChipTextActive: {
+    color: colors.primary,
+  },
+  photoAddChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primarySoft,
+  },
+  photoAddText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  uploadZone: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 26,
+    paddingHorizontal: 16,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.primaryBorder,
+    borderRadius: radius.lg,
+    backgroundColor: colors.bg,
+  },
+  uploadTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  uploadSub: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
+  thumbRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  thumbWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceMuted,
+  },
+  thumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  thumbRemove: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbAdd: {
+    width: 72,
+    height: 72,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.primaryBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  thumbAddText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: colors.primary,
+    fontVariant: ['tabular-nums'],
+  },
+
   /* 每日数量滚轮 */
   amountWindow: {
     height: ROW_HEIGHT * VISIBLE_ROWS,
@@ -1068,28 +1534,6 @@ const styles = StyleSheet.create({
   amountSub: {
     fontSize: 11,
     color: colors.textSecondary,
-  },
-
-  /* 预计完成 */
-  estimateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    marginTop: 4,
-    paddingVertical: 12,
-  },
-  estimateText: {
-    fontSize: 12,
-    color: colors.textSecondary,
-  },
-  estimateDate: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.primary,
-    fontVariant: ['tabular-nums'],
   },
 
   /* 复习策略 */
@@ -1181,9 +1625,14 @@ const styles = StyleSheet.create({
     height: 52,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
     ...shadow.raised,
+  },
+  saveButtonBusy: {
+    opacity: 0.75,
   },
   saveButtonPressed: {
     backgroundColor: colors.primaryPressed,
@@ -1252,48 +1701,6 @@ const styles = StyleSheet.create({
     outlineStyle: 'solid',
     outlineWidth: 0,
     outlineColor: 'transparent',
-  },
-  totalRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexWrap: 'wrap',
-  },
-  totalInputBox: {
-    width: 96,
-  },
-  unitRow: {
-    flexDirection: 'row',
-    gap: 6,
-    flexWrap: 'wrap',
-  },
-  unitChip: {
-    minWidth: 34,
-    height: 32,
-    paddingHorizontal: 8,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  unitChipActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primary,
-  },
-  unitChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  unitChipTextActive: {
-    color: colors.onPrimary,
-  },
-  metaHint: {
-    fontSize: 11,
-    color: colors.textMuted,
-    marginTop: 8,
   },
   modalActions: {
     flexDirection: 'row',

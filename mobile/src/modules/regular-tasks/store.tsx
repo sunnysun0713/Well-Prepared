@@ -12,7 +12,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dateKeyOf } from '@/data/tasks';
 import { demoParam, demoToday } from './demo';
 import { groupTargetForDay, MAX_PROTECT_CARDS, normalizeProtection } from './plan';
-import type { MemoryMode, RegularGroup, RegularPlan, ReviewStrategy } from './types';
+import type { MemoryMode, PlanDayContent, RegularGroup, RegularPlan } from './types';
 
 /** 规律任务存档键:计划列表 + 当前选中的计划 */
 const STORAGE_KEY = 'regular-plans-v1';
@@ -65,6 +65,37 @@ function parseDayTargets(value: unknown): Record<string, Record<string, number>>
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
+/** 副标题文本数组:兼容单个字符串与数组,过滤空值 */
+function parseContentTexts(value: unknown): string[] | undefined {
+  const list = Array.isArray(value)
+    ? value
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim().slice(0, 20))
+        .filter(Boolean)
+    : typeof value === 'string' && value.trim()
+      ? [value.trim().slice(0, 20)]
+      : [];
+  return list.length > 0 ? list.slice(0, 12) : undefined;
+}
+
+/** 每日内容副标题:按学习日顺序,保留空位以对齐学习日索引 */
+function parseDayContents(value: unknown): PlanDayContent[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const result: PlanDayContent[] = [];
+  for (const item of value.slice(0, 365)) {
+    if (typeof item !== 'object' || item === null) {
+      result.push({});
+      continue;
+    }
+    const raw = item as Record<string, unknown>;
+    result.push({
+      newTexts: parseContentTexts(raw.newTexts ?? raw.newText ?? raw.new),
+      reviewTexts: parseContentTexts(raw.reviewTexts ?? raw.reviewText ?? raw.review),
+    });
+  }
+  return result.some((item) => item.newTexts || item.reviewTexts) ? result : undefined;
+}
+
 function parseProgress(value: unknown): Record<string, Record<string, number>> {
   if (typeof value !== 'object' || value === null) return {};
   const progress: Record<string, Record<string, number>> = {};
@@ -110,10 +141,13 @@ function parsePlan(value: unknown): RegularPlan | null {
       raw.memoryMode === 'ebbinghaus' || raw.memoryMode === 'multi_round'
         ? (raw.memoryMode as MemoryMode)
         : undefined,
+    // 旧存档的「定量复习」('fixed') 归入多轮复习
     reviewStrategy:
-      raw.reviewStrategy === 'dynamic' || raw.reviewStrategy === 'fixed'
-        ? (raw.reviewStrategy as ReviewStrategy)
-        : undefined,
+      raw.reviewStrategy === 'dynamic'
+        ? 'dynamic'
+        : raw.reviewStrategy === 'multi_round' || raw.reviewStrategy === 'fixed'
+          ? 'multi_round'
+          : undefined,
     memoryRounds:
       typeof raw.memoryRounds === 'number' && Number.isInteger(raw.memoryRounds)
         ? Math.max(1, Math.min(20, raw.memoryRounds))
@@ -133,6 +167,7 @@ function parsePlan(value: unknown): RegularPlan | null {
       ? raw.scopeImages.filter((u): u is string => typeof u === 'string' && u.length > 0)
       : undefined,
     groups,
+    dayContents: parseDayContents(raw.dayContents),
     dayTargets: parseDayTargets(raw.dayTargets),
     progress: parseProgress(raw.progress),
     protectCards: asInt(raw.protectCards, 0, MAX_PROTECT_CARDS, MAX_PROTECT_CARDS),
@@ -164,12 +199,12 @@ function parseStored(raw: string): StoredState | null {
   }
 }
 
-/** 预览模式:Web 端 ?demo=streak10 / ?demo=dec10 注入不同的示例计划 */
-type DemoMode = 'streak10' | 'dec10';
+/** 预览模式:Web 端 ?demo=streak10 / ?demo=dec10 / ?demo=plan 注入不同的示例计划 */
+type DemoMode = 'streak10' | 'dec10' | 'plan';
 
 function demoMode(): DemoMode | null {
   const value = demoParam();
-  return value === 'streak10' || value === 'dec10' ? value : null;
+  return value === 'streak10' || value === 'dec10' || value === 'plan' ? value : null;
 }
 
 /** 构造连续 10 天(含今天)有学习记录的示例计划,用于查看学习统计效果 */
@@ -234,6 +269,59 @@ function buildDecemberDemoPlan(): RegularPlan {
     protectCards: 1,
     protectRewardStreak: 7,
     protectedDays: [dateKeyOf(new Date(2026, 11, 4))],
+    createdAt: Date.now(),
+  };
+}
+
+/**
+ * AI 计划预览(配合 ?demo=plan):任务组上下两条,
+ * 每行主标题下方带 AI 生成的内容副标题(如「学习第二章」「复习第一章」)。
+ */
+function buildAiPlanDemo(today: Date): RegularPlan {
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const startKey = dateKeyOf(start);
+  const todayKey = dateKeyOf(today);
+  return {
+    id: 'demo-ai-plan',
+    title: '四级高频词',
+    summary: '30词/天 · 动态复习 · 共 300词',
+    startDateKey: startKey,
+    durationDays: 30,
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    unitLabel: '词',
+    totalAmount: 300,
+    dailyTip: '先复习艾宾浩斯曲线到期的内容,再完成今日新学',
+    memoryMode: 'ebbinghaus',
+    reviewStrategy: 'dynamic',
+    groups: [
+      { id: 'group-1', label: '新学', dailyAmount: 3, unitsEach: 10 },
+      { id: 'group-2', label: '复习', dailyAmount: 2, unitsEach: 10 },
+    ],
+    // 副标题数量即组数:今天是第 2 个学习日,新学 3 组、复习 1 组
+    dayContents: [
+      {
+        newTexts: ['学习第一章', '学习第二章', '学习第三章'],
+        reviewTexts: ['复习第一章', '复习第二章'],
+      },
+      {
+        newTexts: ['学习第四章', '学习第五章', '学习第六章'],
+        reviewTexts: ['复习第一章'],
+      },
+      { newTexts: ['学习第七章', '学习第八章'], reviewTexts: ['复习第二章'] },
+      { newTexts: ['学习第九章'], reviewTexts: ['复习第三章'] },
+      { newTexts: ['学习第十章'], reviewTexts: ['复习第四章'] },
+    ],
+    dayTargets: {
+      [startKey]: { 'group-1': 3, 'group-2': 2 },
+      [todayKey]: { 'group-1': 3, 'group-2': 1 },
+    },
+    progress: {
+      [startKey]: { 'group-1': 3, 'group-2': 2 },
+      [todayKey]: { 'group-1': 1, 'group-2': 1 },
+    },
+    protectCards: 2,
+    protectRewardStreak: 0,
+    protectedDays: [],
     createdAt: Date.now(),
   };
 }
@@ -385,7 +473,11 @@ export function RegularPlansProvider({ children }: { children: ReactNode }) {
       const mode = demoMode();
       if (mode) {
         const demo =
-          mode === 'dec10' ? buildDecemberDemoPlan() : buildStreakDemoPlan(new Date());
+          mode === 'dec10'
+            ? buildDecemberDemoPlan()
+            : mode === 'plan'
+              ? buildAiPlanDemo(new Date())
+              : buildStreakDemoPlan(new Date());
         const base = initial ?? DEFAULT_STATE;
         initial = {
           plans: [demo, ...base.plans.filter((plan) => !plan.id.startsWith('demo-'))],

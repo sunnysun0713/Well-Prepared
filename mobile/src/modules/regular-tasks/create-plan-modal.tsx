@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -15,11 +15,12 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useAiSettings } from '@/ai/settings';
-import { DatePickerModal } from '@/components/DatePickerModal';
+import { MonthDatePickerModal } from '@/components/MonthDatePickerModal';
 import { sourceImageDataUri } from '@/data/task-sources';
 import { dateKeyOf, parseDateKey } from '@/data/tasks';
 import { colors, radius, shadow } from '@/theme';
 import { buildLocalPlan, generatePlanWithAi, type PlanRequest } from './ai-plan';
+import { PlanPreviewCalendar } from './plan-preview-calendar';
 import {
   formatDate,
   WEEKDAY_LABELS,
@@ -38,32 +39,23 @@ interface Props {
 
 const MAX_IMAGES = 6;
 
-/** 四步向导:起始 → 学习范围 → 记忆模式 → 生成 */
-const STEPS = ['起始', '学习范围', '记忆模式', '生成'] as const;
+/** 四步向导:选择策略 → 确定时间 → 确定范围 → 最后确认(日历预览) */
+const STEPS = ['选择策略', '确定时间', '确定范围', '最后确认'] as const;
 
 const MEMORY_MODES: {
   key: MemoryMode;
   label: string;
-  placeholder: string;
 }[] = [
-  {
-    key: 'multi_round',
-    label: '多轮复习',
-    placeholder: '告诉 AI 怎么规划(选填)',
-  },
-  {
-    key: 'ebbinghaus',
-    label: '艾宾浩斯记忆曲线',
-    placeholder: '告诉 AI 怎么规划(选填)',
-  },
+  { key: 'multi_round', label: '多轮复习' },
+  { key: 'ebbinghaus', label: '艾宾浩斯记忆曲线' },
 ];
 
-/** 生成页的摘要行 */
-function SummaryRow({ label, value }: { label: string; value: string }) {
+/** 最后确认页的摘要胶囊 */
+function SummaryChip({ label, value }: { label: string; value: string }) {
   return (
-    <View style={styles.summaryRow}>
-      <Text style={styles.summaryLabel}>{label}</Text>
-      <Text style={styles.summaryValue} numberOfLines={3}>
+    <View style={styles.summaryChip}>
+      <Text style={styles.summaryChipLabel}>{label}</Text>
+      <Text style={styles.summaryChipValue} numberOfLines={2}>
         {value}
       </Text>
     </View>
@@ -72,10 +64,11 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 
 /**
  * 新建 / 重新设置规律计划(四步向导):
- * 1. 起始(图片 + 起始日期/计划天数/每周几 + 时间安排额外要求)
- * 2. 学习范围(图片 + 范围描述)
- * 3. 记忆模式(多轮复习 / 艾宾浩斯记忆曲线,各自带额外规划备注)
- * 4. 生成(摘要确认后由 AI 规划)
+ * 1. 选择策略(多轮复习 / 艾宾浩斯记忆曲线 + 可选轮数)
+ * 2. 确定时间(起始日期/计划天数/每周几 + 课表图片 + 时间安排额外要求)
+ *    —— 上传图片或填写要求后,会在已选策略下按星期负荷调整每天任务量
+ * 3. 确定范围(图片 + 范围描述)
+ * 4. 最后确认(日历预览每天的新学 / 复习安排,标记起始与结束)
  */
 export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
   const { settings } = useAiSettings();
@@ -94,12 +87,10 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
   const [pickingScopeImg, setPickingScopeImg] = useState(false);
 
   const [memoryMode, setMemoryMode] = useState<MemoryMode>('multi_round');
-  const [memoryNotes, setMemoryNotes] = useState<Record<MemoryMode, string>>({
-    multi_round: '',
-    ebbinghaus: '',
-  });
   // 多轮复习的轮数:计划天数 ÷ 轮数 = 每轮天数(30 天 2 轮 = 每轮 15 天)
   const [roundsText, setRoundsText] = useState('2');
+  // 「几轮」展开状态:点击后才在文字后面显示轮数输入
+  const [roundsOpen, setRoundsOpen] = useState(false);
 
   // 当前聚焦的输入框:黑框加在整块输入框上,而不是内部文本区
   const [focused, setFocused] = useState<string | null>(null);
@@ -107,6 +98,8 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
   const [error, setError] = useState('');
   const [generating, setGenerating] = useState(false);
   const [dateOpen, setDateOpen] = useState(false);
+  // 日历预览里点选的日期;空串表示默认选中起始日
+  const [selectedPreviewKey, setSelectedPreviewKey] = useState('');
   const abortRef = useRef<AbortController | null>(null);
   const bodyRef = useRef<ScrollViewInstance | null>(null);
 
@@ -124,10 +117,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         setGoal(plan.title);
         setScopeImages(plan.scopeImages ? [...plan.scopeImages] : []);
         setMemoryMode(plan.memoryMode ?? 'multi_round');
-        setMemoryNotes({
-          multi_round: plan.memoryNotes?.multi_round ?? '',
-          ebbinghaus: plan.memoryNotes?.ebbinghaus ?? '',
-        });
         setRoundsText(plan.memoryRounds != null ? String(plan.memoryRounds) : '2');
       } else {
         setStartDateKey(dateKeyOf(new Date()));
@@ -138,7 +127,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         setGoal('');
         setScopeImages([]);
         setMemoryMode('multi_round');
-        setMemoryNotes({ multi_round: '', ebbinghaus: '' });
         setRoundsText('2');
       }
       setFocused(null);
@@ -147,6 +135,8 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
       setError('');
       setGenerating(false);
       setDateOpen(false);
+      setSelectedPreviewKey('');
+      setRoundsOpen(false);
     }
   }
 
@@ -235,11 +225,23 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
     return days;
   };
 
+  /** 校验多轮复习的轮数 */
+  const validateRounds = (): boolean => {
+    if (memoryMode !== 'multi_round') return true;
+    const rounds = Number.parseInt(roundsText, 10);
+    if (!Number.isFinite(rounds) || rounds < 1 || rounds > 20) {
+      setError('复习轮数请填写 1–20 之间的整数');
+      return false;
+    }
+    return true;
+  };
+
   /** 各步的校验:通过才允许进入下一步 */
   const validateStep = (index: number): boolean => {
     setError('');
-    if (index === 0) return parseDuration() != null;
-    if (index === 1) {
+    if (index === 0) return validateRounds();
+    if (index === 1) return parseDuration() != null;
+    if (index === 2) {
       if (!goal.trim() && scopeImages.length === 0) {
         setError('请填写学习范围,或上传学习范围图片');
         return false;
@@ -288,10 +290,6 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
       scopeImages: scopeImages.length > 0 ? scopeImages : undefined,
       memoryMode,
       memoryRounds: rounds,
-      memoryNotes: {
-        multi_round: memoryNotes.multi_round.trim(),
-        ebbinghaus: memoryNotes.ebbinghaus.trim(),
-      },
     };
   };
 
@@ -387,7 +385,40 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
           perRoundDays != null ? `(每轮约 ${perRoundDays} 天)` : ''
         }`
       : MEMORY_MODES.find((m) => m.key === memoryMode)?.label ?? '';
-  const summaryNote = memoryNotes[memoryMode].trim();
+  const strategyLabel = MEMORY_MODES.find((m) => m.key === memoryMode)?.label ?? '';
+
+  /** 日历预览用请求:天数 / 轮数输入中途非法时兜底,不触发校验 */
+  const previewRequest: PlanRequest = {
+    goal: goal.trim(),
+    startDateKey,
+    durationDays: Number.isFinite(daysNum) ? Math.max(1, Math.min(365, daysNum)) : 30,
+    weekdays,
+    timeImages: timeImages.length > 0 ? timeImages : undefined,
+    timeNote: timeNote.trim() || undefined,
+    scopeImages: scopeImages.length > 0 ? scopeImages : undefined,
+    memoryMode,
+    memoryRounds: memoryMode === 'multi_round'
+      ? Number.isFinite(roundsNum) ? Math.max(1, Math.min(20, roundsNum)) : 2
+      : undefined,
+  };
+
+  /** 起始日期快捷条:今天起 21 天;当前起始日不在范围内时插到最前面 */
+  const quickDates = useMemo(() => {
+    const today = new Date();
+    const list = Array.from({ length: 21 }, (_, i) => {
+      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+      return {
+        key: dateKeyOf(date),
+        date,
+        label: i === 0 ? '今天' : i === 1 ? '明天' : `周${WEEKDAY_LABELS[date.getDay()]}`,
+      };
+    });
+    if (!list.some((item) => item.key === startDateKey)) {
+      const picked = parseDateKey(startDateKey) ?? today;
+      list.unshift({ key: startDateKey, date: picked, label: formatDate(picked) });
+    }
+    return list;
+  }, [startDateKey]);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
@@ -420,12 +451,15 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-              {/* ========== 第 1 步:时间 ========== */}
-              {step === 0 ? (
+              {/* ========== 第 2 步:确定时间 ========== */}
+              {step === 1 ? (
                 <View style={styles.stepBody}>
                   <View style={styles.stepHeaderRow}>
                     <View style={styles.stepHeaderText}>
-                      <Text style={styles.stepTitle}>起始与学习日</Text>
+                      <Text style={styles.stepTitle}>确定时间</Text>
+                      <Text style={styles.stepHint}>
+                        上传课表或写要求,会在这个策略下分配每天任务量
+                      </Text>
                     </View>
                     <Pressable
                       onPress={() => void pickImages('time')}
@@ -440,6 +474,20 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                       <Text style={styles.uploadChipText}>上传图片</Text>
                     </Pressable>
                   </View>
+
+                  <Pressable
+                    onPress={() => goStep(0)}
+                    accessibilityRole="button"
+                    accessibilityLabel="返回修改策略"
+                    style={({ pressed }) => [styles.strategyChip, pressed && styles.pressed]}
+                  >
+                    <Ionicons name="options-outline" size={13} color={colors.primary} />
+                    <Text style={styles.strategyChipText} numberOfLines={1}>
+                      策略 · {strategyLabel}
+                      {memoryMode === 'multi_round' ? ` ${roundsText} 轮` : ''}
+                    </Text>
+                    <Text style={styles.strategyChipChange}>更改</Text>
+                  </Pressable>
 
                   {timeImages.length > 0 ? (
                     <ScrollView
@@ -464,47 +512,90 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                     </ScrollView>
                   ) : null}
 
-                  <View style={styles.twoCol}>
-                    <View style={styles.col}>
+                  <View style={styles.dateStripCard}>
+                    <View style={styles.dateStripTop}>
                       <Text style={styles.label}>起始日期</Text>
+                      <Text style={styles.dateStripCurrent}>
+                        {formatDate(startDate)} 周{WEEKDAY_LABELS[startDate.getDay()]}
+                      </Text>
+                    </View>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.dateStripRow}
+                    >
+                      {quickDates.map((item) => {
+                        const active = item.key === startDateKey;
+                        return (
+                          <Pressable
+                            key={item.key}
+                            onPress={() => setStartDateKey(item.key)}
+                            disabled={generating}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                            accessibilityLabel={`起始日期 ${formatDate(item.date)}`}
+                            style={({ pressed }) => [
+                              styles.dateChip,
+                              active && styles.dateChipActive,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <Text
+                              style={[styles.dateChipLabel, active && styles.dateChipTextActive]}
+                              numberOfLines={1}
+                            >
+                              {item.label}
+                            </Text>
+                            <Text
+                              style={[styles.dateChipValue, active && styles.dateChipTextActive]}
+                            >
+                              {item.date.getMonth() + 1}/{item.date.getDate()}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
                       <Pressable
                         onPress={() => setDateOpen(true)}
                         disabled={generating}
                         accessibilityRole="button"
-                        accessibilityLabel={`选择起始日期,当前 ${formatDate(startDate)}`}
+                        accessibilityLabel="在月历里选择其它起始日期"
                         style={({ pressed }) => [
-                          styles.input,
-                          styles.dateButton,
+                          styles.dateChip,
+                          styles.moreDateChip,
                           pressed && styles.pressed,
                         ]}
                       >
                         <Ionicons name="calendar-outline" size={15} color={colors.primary} />
-                        <Text style={styles.dateText}>{formatDate(startDate)}</Text>
+                        <Text style={styles.moreDateText}>更多</Text>
                       </Pressable>
+                    </ScrollView>
+                  </View>
+
+                  <View style={styles.periodRow}>
+                    <Text style={styles.label}>计划天数</Text>
+                    <View
+                      style={[
+                        styles.input,
+                        styles.durationBox,
+                        focused === 'duration' && styles.inputFocused,
+                      ]}
+                    >
+                      <TextInput
+                        value={durationText}
+                        onChangeText={setDurationText}
+                        onFocus={() => setFocused('duration')}
+                        onBlur={() => setFocused(null)}
+                        style={[styles.numberInput, styles.fieldInput]}
+                        keyboardType="numeric"
+                        maxLength={3}
+                        editable={!generating}
+                        accessibilityLabel="计划天数"
+                      />
+                      <Text style={styles.unitText}>天</Text>
                     </View>
-                    <View style={styles.col}>
-                      <Text style={styles.label}>计划天数</Text>
-                      <View
-                        style={[
-                          styles.input,
-                          styles.numberRow,
-                          focused === 'duration' && styles.inputFocused,
-                        ]}
-                      >
-                        <TextInput
-                          value={durationText}
-                          onChangeText={setDurationText}
-                          onFocus={() => setFocused('duration')}
-                          onBlur={() => setFocused(null)}
-                          style={[styles.numberInput, styles.fieldInput]}
-                          keyboardType="numeric"
-                          maxLength={3}
-                          editable={!generating}
-                          accessibilityLabel="计划天数"
-                        />
-                        <Text style={styles.unitText}>天</Text>
-                      </View>
-                    </View>
+                    <Text style={styles.periodEndText} numberOfLines={1}>
+                      至 {summaryEndText}
+                    </Text>
                   </View>
 
                   <Text style={styles.label}>每周学习日</Text>
@@ -558,12 +649,13 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                 </View>
               ) : null}
 
-              {/* ========== 第 2 步:学习范围 ========== */}
-              {step === 1 ? (
+              {/* ========== 第 3 步:确定范围 ========== */}
+              {step === 2 ? (
                 <View style={styles.stepBody}>
                   <View style={styles.stepHeaderRow}>
                     <View style={styles.stepHeaderText}>
-                      <Text style={styles.stepTitle}>要学什么</Text>
+                      <Text style={styles.stepTitle}>确定范围</Text>
+                      <Text style={styles.stepHint}>写清要学什么,也可以上传教材目录或大纲图</Text>
                     </View>
                     <Pressable
                       onPress={() => void pickImages('scope')}
@@ -627,129 +719,128 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
                 </View>
               ) : null}
 
-              {/* ========== 第 3 步:记忆模式 ========== */}
-              {step === 2 ? (
+              {/* ========== 第 1 步:选择策略 ========== */}
+              {step === 0 ? (
                 <View style={styles.stepBody}>
                   <View style={styles.stepHeaderText}>
-                    <Text style={styles.stepTitle}>怎么记</Text>
+                    <Text style={styles.stepTitle}>选择策略</Text>
+                    <Text style={styles.stepHint}>
+                      先定记忆节奏,后面的时间与范围都按这个策略安排
+                    </Text>
                   </View>
 
-                  <View style={styles.modeCards}>
+                  <View style={styles.modeRow}>
                     {MEMORY_MODES.map((item) => {
                       const active = memoryMode === item.key;
-                      const noteKey = `note-${item.key}`;
                       return (
-                        <View
+                        <Pressable
                           key={item.key}
-                          style={[styles.modeCard, active && styles.modeCardActive]}
+                          onPress={() => {
+                            setMemoryMode(item.key);
+                            if (item.key !== 'multi_round') setRoundsOpen(false);
+                          }}
+                          disabled={generating}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: active }}
+                          style={({ pressed }) => [
+                            styles.modeOption,
+                            active && styles.modeOptionActive,
+                            pressed && !active && styles.pressed,
+                          ]}
                         >
-                          <Pressable
-                            onPress={() => setMemoryMode(item.key)}
-                            disabled={generating}
-                            accessibilityRole="radio"
-                            accessibilityState={{ checked: active }}
-                            style={styles.modeTopRow}
+                          <Ionicons
+                            name={active ? 'radio-button-on' : 'radio-button-off'}
+                            size={16}
+                            color={active ? colors.primary : colors.textMuted}
+                          />
+                          <Text
+                            style={[styles.modeOptionText, active && styles.modeOptionTextActive]}
                           >
-                            <Ionicons
-                              name={active ? 'radio-button-on' : 'radio-button-off'}
-                              size={18}
-                              color={active ? colors.primary : colors.textMuted}
-                            />
-                            <View style={styles.modeTitleCol}>
-                              <Text style={[styles.modeLabel, active && styles.modeLabelActive]}>
-                                {item.label}
-                              </Text>
-                            </View>
-                          </Pressable>
-
-                          {active ? (
-                            <View style={styles.modeNoteWrap}>
-                              {item.key === 'multi_round' ? (
-                                <>
-                                  <View style={styles.roundsRow}>
-                                    <Text style={styles.modeNoteLabel}>复习轮数</Text>
-                                    <View
-                                      style={[
-                                        styles.input,
-                                        styles.roundsBox,
-                                        focused === 'rounds' && styles.inputFocused,
-                                      ]}
-                                    >
-                                      <TextInput
-                                        value={roundsText}
-                                        onChangeText={setRoundsText}
-                                        onFocus={() => setFocused('rounds')}
-                                        onBlur={() => setFocused(null)}
-                                        style={[styles.numberInput, styles.fieldInput]}
-                                        keyboardType="numeric"
-                                        maxLength={2}
-                                        editable={!generating}
-                                        accessibilityLabel="复习轮数"
-                                      />
-                                      <Text style={styles.unitText}>轮</Text>
-                                    </View>
-                                    <Text style={styles.roundsHint}>
-                                      {perRoundDays != null
-                                        ? `每轮约 ${perRoundDays} 天`
-                                        : ''}
-                                    </Text>
-                                  </View>
-                                </>
-                              ) : null}
-                              <Text style={styles.modeNoteLabel}>额外要求</Text>
-                              <TextInput
-                                value={memoryNotes[item.key]}
-                                onChangeText={(v) =>
-                                  setMemoryNotes((prev) => ({ ...prev, [item.key]: v }))
-                                }
-                                onFocus={() => setFocused(noteKey)}
-                                onBlur={() => setFocused(null)}
-                                style={[
-                                  styles.input,
-                                  styles.modeNoteInput,
-                                  styles.fieldInput,
-                                  focused === noteKey && styles.inputFocused,
-                                ]}
-                                placeholder={item.placeholder}
-                                placeholderTextColor={colors.textMuted}
-                                multiline
-                                textAlignVertical="top"
-                                maxLength={200}
-                                editable={!generating}
-                                accessibilityLabel={`${item.label}额外规划要求`}
-                              />
-                            </View>
-                          ) : null}
-                        </View>
+                            {item.label}
+                          </Text>
+                        </Pressable>
                       );
                     })}
                   </View>
+
+                  {/* 几轮:不点击不显示轮数输入,点击后在「几轮」后面展开 */}
+                  {memoryMode === 'multi_round' ? (
+                    <View style={styles.roundsLine}>
+                      <Pressable
+                        onPress={() => setRoundsOpen((open) => !open)}
+                        disabled={generating}
+                        accessibilityRole="button"
+                        accessibilityLabel="设置复习轮数"
+                        accessibilityState={{ expanded: roundsOpen }}
+                        style={({ pressed }) => [styles.roundsChip, pressed && styles.pressed]}
+                      >
+                        <Ionicons name="repeat-outline" size={14} color={colors.primary} />
+                        <Text style={styles.roundsChipText}>几轮</Text>
+                        <Ionicons
+                          name={roundsOpen ? 'chevron-up' : 'chevron-down'}
+                          size={12}
+                          color={colors.textMuted}
+                        />
+                      </Pressable>
+                      {roundsOpen ? (
+                        <View
+                          style={[
+                            styles.input,
+                            styles.roundsBox,
+                            focused === 'rounds' && styles.inputFocused,
+                          ]}
+                        >
+                          <TextInput
+                            value={roundsText}
+                            onChangeText={setRoundsText}
+                            onFocus={() => setFocused('rounds')}
+                            onBlur={() => setFocused(null)}
+                            style={[styles.numberInput, styles.fieldInput]}
+                            keyboardType="numeric"
+                            maxLength={2}
+                            editable={!generating}
+                            autoFocus
+                            accessibilityLabel="复习轮数"
+                          />
+                          <Text style={styles.unitText}>轮</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
 
-              {/* ========== 第 4 步:生成 ========== */}
+              {/* ========== 第 4 步:最后确认(日历预览) ========== */}
               {step === 3 ? (
                 <View style={styles.stepBody}>
                   <View style={styles.stepHeaderText}>
-                    <Text style={styles.stepTitle}>确认并生成</Text>
+                    <Text style={styles.stepTitle}>每天学什么</Text>
+                    <Text style={styles.stepHint}>
+                      点日历上的日期查看当天安排,确认后交给 AI 规划
+                    </Text>
                   </View>
 
-                  <View style={styles.summaryCard}>
-                    <SummaryRow
+                  <View style={styles.summaryChips}>
+                    <SummaryChip
                       label="周期"
                       value={`${formatDate(startDate)} → ${summaryEndText}`}
                     />
-                    <SummaryRow label="学习日" value={weekdayText(weekdays)} />
+                    <SummaryChip label="策略" value={summaryMode} />
+                    <SummaryChip label="学习日" value={weekdayText(weekdays)} />
+                    <SummaryChip label="范围" value={summaryScope} />
                     {summaryTimeNote ? (
-                      <SummaryRow label="时间要求" value={summaryTimeNote} />
+                      <SummaryChip label="时间要求" value={summaryTimeNote} />
                     ) : null}
-                    <SummaryRow label="学习范围" value={summaryScope} />
                     {timeImages.length > 0 ? (
-                      <SummaryRow label="时间图片" value={`${timeImages.length} 张`} />
+                      <SummaryChip label="时间图片" value={`${timeImages.length} 张`} />
                     ) : null}
-                    <SummaryRow label="记忆模式" value={summaryMode} />
-                    {summaryNote ? <SummaryRow label="额外要求" value={summaryNote} /> : null}
                   </View>
+
+                  <PlanPreviewCalendar
+                    request={previewRequest}
+                    selectedKey={selectedPreviewKey}
+                    onSelect={setSelectedPreviewKey}
+                  />
 
                   <Pressable
                     onPress={useLocal}
@@ -834,13 +925,13 @@ export function CreatePlanModal({ visible, plan, onClose, onCreate }: Props) {
         </View>
       </KeyboardAvoidingView>
 
-      <DatePickerModal
+      <MonthDatePickerModal
         visible={dateOpen}
-        subtitle="选择起始日期"
         initialKey={startDateKey}
         onCancel={() => setDateOpen(false)}
         onConfirm={(key) => {
           setStartDateKey(key);
+          setSelectedPreviewKey('');
           setDateOpen(false);
         }}
       />
@@ -920,6 +1011,33 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
     color: colors.text,
+  },
+  stepHint: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  strategyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    height: 28,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    backgroundColor: colors.primarySoft,
+  },
+  strategyChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  strategyChipChange: {
+    fontSize: 10,
+    color: colors.textSecondary,
   },
   uploadChip: {
     flexDirection: 'row',
@@ -1003,30 +1121,89 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     lineHeight: 18,
   },
-  twoCol: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  col: {
-    flex: 1,
-    gap: 4,
-  },
-  dateButton: {
-    height: 38,
-    flexDirection: 'row',
-    alignItems: 'center',
+  /** 起始日期:一行横向日期胶囊,取代占地方的日期按钮 + 滚轮弹窗 */
+  dateStripCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.bg,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     gap: 6,
   },
-  dateText: {
-    fontSize: 13,
-    color: colors.text,
-  },
-  numberRow: {
-    height: 38,
+  dateStripTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'space-between',
+  },
+  dateStripCurrent: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  dateStripRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  dateChip: {
+    width: 52,
+    height: 44,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+  },
+  dateChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primary,
+  },
+  dateChipLabel: {
+    fontSize: 10,
+    color: colors.textSecondary,
+  },
+  dateChipValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+    fontVariant: ['tabular-nums'],
+  },
+  dateChipTextActive: {
+    color: colors.onPrimary,
+  },
+  moreDateChip: {
+    width: 58,
+    gap: 3,
+    borderColor: colors.primaryBorder,
+    backgroundColor: colors.primarySoft,
+  },
+  moreDateText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  periodRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  durationBox: {
+    width: 78,
+    height: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
     paddingVertical: 0,
+    backgroundColor: colors.surface,
+  },
+  periodEndText: {
+    flex: 1,
+    fontSize: 11,
+    color: colors.textSecondary,
+    textAlign: 'right',
   },
   numberInput: {
     flex: 1,
@@ -1068,51 +1245,56 @@ const styles = StyleSheet.create({
     color: colors.onPrimary,
     fontWeight: '600',
   },
-  modeCards: {
+  modeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
-  modeCard: {
+  modeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 11,
+    borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.md,
     backgroundColor: colors.bg,
-    padding: 10,
-    gap: 8,
   },
-  modeCardActive: {
+  modeOptionActive: {
     borderColor: colors.primaryBorder,
     backgroundColor: colors.primarySoft,
   },
-  modeTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  modeTitleCol: {
-    flex: 1,
-    gap: 1,
-  },
-  modeLabel: {
+  modeOptionText: {
     fontSize: 13,
     fontWeight: '600',
     color: colors.text,
   },
-  modeLabelActive: {
+  modeOptionTextActive: {
     color: colors.primary,
     fontWeight: '700',
   },
-  modeNoteWrap: {
-    gap: 4,
-    paddingTop: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.primaryBorder,
-  },
-  /** 多轮复习:复习轮数一行 */
-  roundsRow: {
+  /** 几轮:不点击时只显示这个胶囊 */
+  roundsLine: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
+  roundsChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+  },
+  roundsChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  /** 几轮展开后的轮数输入框 */
   roundsBox: {
     width: 74,
     height: 32,
@@ -1123,45 +1305,34 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
     backgroundColor: colors.surface,
   },
-  roundsHint: {
-    flex: 1,
-    fontSize: 11,
-    color: colors.textSecondary,
-  },
-  modeNoteLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.primary,
-  },
-  modeNoteInput: {
-    height: 58,
-    paddingTop: 7,
-    paddingBottom: 7,
-    lineHeight: 18,
-    backgroundColor: colors.surface,
-  },
-  summaryCard: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    backgroundColor: colors.bg,
-    padding: 11,
+  summaryChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
   },
-  summaryRow: {
+  summaryChip: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
+    gap: 5,
+    maxWidth: '100%',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bg,
   },
-  summaryLabel: {
-    width: 56,
-    fontSize: 11,
+  summaryChipLabel: {
+    flexShrink: 0,
+    fontSize: 10,
+    fontWeight: '600',
     color: colors.textMuted,
+    lineHeight: 15,
   },
-  summaryValue: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 17,
+  summaryChipValue: {
+    flexShrink: 1,
+    fontSize: 11,
+    lineHeight: 15,
     color: colors.text,
   },
   localLink: {

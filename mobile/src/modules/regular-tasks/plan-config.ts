@@ -1,6 +1,6 @@
 /**
  * 规律计划录入页(新建 / 修改计划)的配置计算:
- * 每日新学 / 每日复习量 → 计划任务组、每天目标与预计完成日期。
+ * 每日新学 / 复习策略(动态复习 / 多轮复习)→ 计划任务组与每天目标。
  */
 import { dateKeyOf, parseDateKey } from '@/data/tasks';
 import {
@@ -9,7 +9,12 @@ import {
   MAX_PROTECT_CARDS,
   studyDayCount,
 } from './plan';
-import type { RegularGroup, RegularPlan, ReviewStrategy } from './types';
+import type {
+  PlanDayContent,
+  RegularGroup,
+  RegularPlan,
+  ReviewStrategy,
+} from './types';
 
 const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 
@@ -88,15 +93,20 @@ export function masteredUnits(plan: RegularPlan): number {
 /** 从已有计划还原录入页的初始配置 */
 export function planConfigFromPlan(plan: RegularPlan): PlanConfigValues {
   const newGroup = newGroupOf(plan);
-  const reviewGroup = reviewGroupOf(plan);
   return {
     title: plan.title,
     totalAmount: planTotalAmount(plan),
     unitLabel: plan.unitLabel || '词',
     dailyNew: newGroup ? Math.max(1, newGroup.dailyAmount * newGroup.unitsEach) : 30,
     reviewStrategy:
-      plan.reviewStrategy ?? (plan.memoryMode === 'ebbinghaus' ? 'dynamic' : 'fixed'),
-    dailyReview: reviewGroup ? Math.max(1, reviewGroup.dailyAmount * reviewGroup.unitsEach) : 30,
+      plan.reviewStrategy === 'dynamic'
+        ? 'dynamic'
+        : plan.reviewStrategy === 'multi_round'
+          ? 'multi_round'
+          : plan.memoryMode === 'ebbinghaus'
+            ? 'dynamic'
+            : 'multi_round',
+    memoryRounds: Math.max(1, Math.min(20, plan.memoryRounds ?? 1)),
   };
 }
 
@@ -108,13 +118,23 @@ export interface PlanConfigValues {
   /** 每日新学数量(词 / 页 / 题 …) */
   dailyNew: number;
   reviewStrategy: ReviewStrategy;
-  /** 定量复习时每日复习数量 */
-  dailyReview: number;
+  /** 多轮复习的轮数:一轮即复习一遍,每份内容共复习「轮数」遍 */
+  memoryRounds: number;
 }
 
 export interface BuildPlanParams extends PlanConfigValues {
   startDateKey: string;
   weekdays: number[];
+  /** 学习内容照片(data URI);传入时覆盖旧照片,空数组表示清空 */
+  scopeImages?: string[];
+  /** 时间照片(课表/作息图);传入时覆盖旧照片,空数组表示清空 */
+  timeImages?: string[];
+  /** 对时间安排的一次性要求;空串表示清空 */
+  timeNote?: string;
+  /** 对学习内容的一次性要求;空串表示清空(按当前记忆模式存入 memoryNotes) */
+  contentNote?: string;
+  /** AI 生成的每日内容副标题(按学习日顺序) */
+  dayContents?: PlanDayContent[];
   /** 已存在的计划:保留 id、打卡记录与保护卡 */
   plan?: RegularPlan | null;
 }
@@ -129,16 +149,13 @@ interface BuiltSchedule {
  * 按配置排出每天的新学 / 复习组数:
  * - 新学按每日量推进,最后一天可少一组;
  * - 动态复习按艾宾浩斯 1/2/4/7/15 个学习日间隔安排到期复习;
- * - 定量复习每天固定组数。
+ * - 多轮复习:一轮即复习一遍,每份内容在学完后的每个学习日各复习一遍,共复习「轮数」遍。
  */
 export function buildPlanSchedule(params: BuildPlanParams): BuiltSchedule {
   const perGroup = perGroupUnits(params.unitLabel);
   const totalGroups = Math.max(1, Math.ceil(Math.max(1, params.totalAmount) / perGroup));
   const newPerDay = Math.max(1, Math.ceil(Math.max(perGroup, params.dailyNew) / perGroup));
-  const fixedReviewPerDay = Math.max(
-    1,
-    Math.ceil(Math.max(perGroup, params.dailyReview) / perGroup),
-  );
+  const rounds = Math.max(1, Math.min(20, Math.round(params.memoryRounds)));
   const weekdays = params.weekdays.length > 0 ? params.weekdays : ALL_WEEKDAYS;
   const start = parseDateKey(params.startDateKey) ?? new Date();
   const startDay = new Date(start.getFullYear(), start.getMonth(), start.getDate());
@@ -161,8 +178,17 @@ export function buildPlanSchedule(params: BuildPlanParams): BuiltSchedule {
   }
 
   const reviewGroupsOfDay: number[] = [];
-  if (params.reviewStrategy === 'fixed') {
-    for (let i = 0; i < dates.length; i += 1) reviewGroupsOfDay.push(fixedReviewPerDay);
+  if (params.reviewStrategy === 'multi_round') {
+    // 多轮复习:一轮即复习一遍,复习前「轮数」个学习日学过的内容,每份内容滚动复习「轮数」遍
+    for (let index = 0; index < dates.length; index += 1) {
+      let due = 0;
+      for (let back = 1; back <= rounds; back += 1) {
+        const source = index - back;
+        if (source >= 0) due += newGroupsOfDay[source];
+      }
+      // 首日没有前序内容时安排 1 组初记巩固
+      reviewGroupsOfDay.push(Math.min(99, Math.max(1, due)));
+    }
   } else {
     for (let index = 0; index < dates.length; index += 1) {
       let due = 0;
@@ -193,6 +219,21 @@ export function buildPlanSchedule(params: BuildPlanParams): BuiltSchedule {
     };
   });
 
+  // 副标题数量即组数:AI 给出的每日副标题数组长度覆盖当天任务组数
+  params.dayContents?.forEach((content, index) => {
+    const date = dates[index];
+    if (!date) return;
+    const key = dateKeyOf(date);
+    const targets = dayTargets[key];
+    if (!targets) return;
+    if (content.newTexts?.length) {
+      targets['group-1'] = Math.min(99, content.newTexts.length);
+    }
+    if (content.reviewTexts?.length) {
+      targets['group-2'] = Math.min(99, content.reviewTexts.length);
+    }
+  });
+
   const groups: RegularGroup[] = [
     { id: 'group-1', label: '新学', dailyAmount: newPerDay, unitsEach: perGroup },
     { id: 'group-2', label: '复习', dailyAmount: avgReview, unitsEach: perGroup },
@@ -219,10 +260,17 @@ export function buildRegularPlan(params: BuildPlanParams): RegularPlan {
   const unitLabel = params.unitLabel.slice(0, 4) || '项';
   const totalAmount = Math.max(1, Math.round(params.totalAmount));
   const dynamic = params.reviewStrategy === 'dynamic';
+  const rounds = Math.max(1, Math.min(20, Math.round(params.memoryRounds)));
+  // 内容一次性要求按记忆模式归档;清空时删掉当前模式的备注
+  const memoryNotes = { ...(existing?.memoryNotes ?? {}) };
+  const contentNote = params.contentNote?.trim() ?? '';
+  const mode = dynamic ? 'ebbinghaus' : 'multi_round';
+  if (contentNote) memoryNotes[mode] = contentNote.slice(0, 300);
+  else delete memoryNotes[mode];
   return {
     id: existing?.id ?? newPlanId(),
     title,
-    summary: `${params.dailyNew}${unitLabel}/天 · ${dynamic ? '动态复习' : '定量复习'} · 共 ${totalAmount}${unitLabel}`,
+    summary: `${params.dailyNew}${unitLabel}/天 · ${dynamic ? '动态复习' : `多轮复习 ${rounds} 轮`} · 共 ${totalAmount}${unitLabel}`,
     startDateKey: params.startDateKey,
     durationDays: schedule.durationDays,
     weekdays: params.weekdays.length > 0 ? [...params.weekdays] : [...ALL_WEEKDAYS],
@@ -230,15 +278,16 @@ export function buildRegularPlan(params: BuildPlanParams): RegularPlan {
     totalAmount,
     dailyTip: dynamic
       ? '先复习艾宾浩斯曲线到期的内容,再完成今日新学'
-      : '先完成今日新学,再做定量复习巩固',
+      : `先完成今日新学,再复习前 ${rounds} 个学习日的内容`,
     memoryMode: dynamic ? 'ebbinghaus' : 'multi_round',
     reviewStrategy: params.reviewStrategy,
-    memoryRounds: existing?.memoryRounds,
-    memoryNotes: existing?.memoryNotes,
-    timeImages: existing?.timeImages,
-    timeNote: existing?.timeNote,
-    scopeImages: existing?.scopeImages,
+    memoryRounds: dynamic ? existing?.memoryRounds : rounds,
+    memoryNotes: Object.keys(memoryNotes).length > 0 ? memoryNotes : undefined,
+    timeImages: params.timeImages ?? existing?.timeImages,
+    timeNote: params.timeNote,
+    scopeImages: params.scopeImages ?? existing?.scopeImages,
     groups: schedule.groups,
+    dayContents: params.dayContents ?? existing?.dayContents,
     dayTargets: schedule.dayTargets,
     progress: existing?.progress ?? {},
     protectCards: existing?.protectCards ?? MAX_PROTECT_CARDS,
