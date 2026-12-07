@@ -13,6 +13,7 @@ import {
   spanBoundariesOn,
   spanCoversDate,
   spanHalfwayMarkerIdsOn,
+  spanProgress,
   type Task,
 } from '@/data/tasks';
 import { useTasks } from '@/data/tasks-context';
@@ -50,8 +51,12 @@ export function DayTasksPanel({
   const [editingSpan, setEditingSpan] = useState<Task | null>(null);
   const tasks = getTasks(date);
   const spanTasks = getSpanTasks();
-  // 长时任务面板只显示时间范围覆盖当前所选日期的任务
-  const visibleSpanTasks = spanTasks.filter((task) => spanCoversDate(task, date));
+  const now = new Date();
+  // 长时任务面板:覆盖当前所选日期的任务 + 尚未开始的任务(灰色「未开始」)
+  const visibleSpanTasks = spanTasks.filter(
+    (task) =>
+      spanCoversDate(task, date) || spanProgress(task, now)?.status === 'pending',
+  );
   // 时间重复的任务 id:卡片红框提示
   const conflictIds = duplicateTimeTaskIds(tasks);
 
@@ -69,7 +74,6 @@ export function DayTasksPanel({
   const spanNotice =
     !spanOpen && dayReached && unseenMarkers(dateKey, spanMarkerIds).length > 0;
 
-  const now = new Date();
   const isToday =
     date.getFullYear() === now.getFullYear() &&
     date.getMonth() === now.getMonth() &&

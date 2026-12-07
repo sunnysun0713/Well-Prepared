@@ -20,6 +20,7 @@ import {
   spanBoundariesOn,
   spanCoversDate,
   spanHalfwayMarkerIdsOn,
+  spanProgress,
   type Task,
 } from '@/data/tasks';
 import { useModuleNav } from '@/modules/navigation';
@@ -151,10 +152,15 @@ export function DailyTasksScreen() {
   const dateKey = selectedDate.toDateString();
   const tasks = useMemo(() => getTasks(new Date(dateKey)), [dateKey, getTasks]);
   const spanTasks = useMemo(() => getSpanTasks(), [getSpanTasks]);
-  // 长时任务面板只显示时间范围覆盖当前所选日期的任务
+  // 长时任务面板:覆盖当前所选日期的任务 + 尚未开始的任务(灰色「未开始」)
   const visibleSpanTasks = useMemo(
-    () => spanTasks.filter((task) => spanCoversDate(task, selectedDate)),
-    [spanTasks, selectedDate],
+    () =>
+      spanTasks.filter(
+        (task) =>
+          spanCoversDate(task, selectedDate) ||
+          spanProgress(task, now)?.status === 'pending',
+      ),
+    [spanTasks, selectedDate, now],
   );
   // 时间重复的任务 id:卡片红框提示
   const conflictIds = useMemo(() => duplicateTimeTaskIds(tasks), [tasks]);

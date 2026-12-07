@@ -21,9 +21,22 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
     );
   }
 
+  // 未开始的任务统一排在最下面,并按开始时间先后排列;其余保持传入顺序
+  const ordered = [...tasks].sort((a, b) => {
+    const progressA = spanProgress(a, now);
+    const progressB = spanProgress(b, now);
+    const pendingA = progressA?.status === 'pending';
+    const pendingB = progressB?.status === 'pending';
+    if (pendingA !== pendingB) return pendingA ? 1 : -1;
+    if (pendingA && pendingB && progressA && progressB) {
+      return progressA.startAt.getTime() - progressB.startAt.getTime();
+    }
+    return 0;
+  });
+
   return (
     <View style={styles.list}>
-      {tasks.map((task) => {
+      {ordered.map((task) => {
         const progress = spanProgress(task, now);
         if (!progress) return null;
         const nearEnd = progress.remainingMs <= progress.totalMs * 0.2;
@@ -46,7 +59,7 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
           progress.status === 'overdue'
             ? '已结束'
             : progress.status === 'pending'
-              ? `未开始 · ${formatRemaining(progress.remainingMs)}`
+              ? '未开始'
               : `剩余 ${formatRemaining(progress.remainingMs)}`;
 
         return (
@@ -80,6 +93,7 @@ export function SpanRemainingPanel({ tasks, onPressTask }: Props) {
                 style={[
                   styles.remainText,
                   progress.status === 'overdue' && styles.remainOverdue,
+                  progress.status === 'pending' && styles.remainPending,
                 ]}
                 numberOfLines={1}
               >
@@ -134,6 +148,10 @@ const styles = StyleSheet.create({
   /** 已结束:剩余时间文案改为红色 */
   remainOverdue: {
     color: colors.danger,
+  },
+  /** 未开始:时间位置显示灰色「未开始」 */
+  remainPending: {
+    color: colors.textMuted,
   },
   title: {
     flex: 1,
